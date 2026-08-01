@@ -1,0 +1,187 @@
+{{- $cfg := "vars/bucket/job/[[job_name]]" -}}
+{{- $chMode := trim (get $cfg "clickhouse") -}}
+{{- $chEndpoint := trim (get $cfg "clickhouse_endpoint") -}}
+{{- $chUser := trim (get $cfg "clickhouse_username") -}}
+{{- $chPass := trim (get $cfg "clickhouse_password") -}}
+{{- $chDB := trim (get $cfg "clickhouse_database") -}}
+{{- $chTTL := trim (getOptional $cfg "clickhouse_ttl") -}}
+{{- $chHost := "" -}}
+{{- if eq $chMode "internal" -}}
+{{- $chHost = trim (index (split (getOptional "kive/worker" "clickhouse_workers") ",") 0) -}}
+{{- end -}}
+{{- $useSidecar := eq $chMode "sidecar" -}}
+{{- $useClickhouse := or $useSidecar (and (eq $chMode "external") (ne $chEndpoint "")) (and (eq $chMode "internal") (ne $chHost "")) -}}
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_grpc" }}
+      http:
+        endpoint: 0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_http" }}
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 80
+    spike_limit_percentage: 25
+  # Normalize coroot/container fields into resource attrs (ClickHouse ServiceName /
+  # ResourceAttributes / LogAttributes) and map [ERROR] body text onto severity.
+  transform/enrich:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - set(resource.attributes["service.name"], resource.attributes["container.id"]) where resource.attributes["service.name"] == nil or resource.attributes["service.name"] == ""
+          - set(resource.attributes["service.name"], attributes["container.id"]) where (resource.attributes["service.name"] == nil or resource.attributes["service.name"] == "") and attributes["container.id"] != nil
+          - set(resource.attributes["host.name"], attributes["host.name"]) where resource.attributes["host.name"] == nil and attributes["host.name"] != nil
+          - set(resource.attributes["host.id"], attributes["host.id"]) where resource.attributes["host.id"] == nil and attributes["host.id"] != nil
+          - set(resource.attributes["container.id"], attributes["container.id"]) where resource.attributes["container.id"] == nil and attributes["container.id"] != nil
+          - set(severity_number, SEVERITY_NUMBER_ERROR) where IsMatch(body, "(?i)\\[ERROR\\]")
+          - set(severity_number, SEVERITY_NUMBER_FATAL) where IsMatch(body, "(?i)\\[(FATAL|CRITICAL)\\]")
+          - set(severity_number, SEVERITY_NUMBER_ERROR) where IsMatch(severity_text, "(?i)^(error|fatal|critical)$")
+          - set(severity_text, "ERROR") where severity_number >= SEVERITY_NUMBER_ERROR and severity_number < SEVERITY_NUMBER_FATAL and (severity_text == nil or severity_text == "")
+          - set(severity_text, "FATAL") where severity_number >= SEVERITY_NUMBER_FATAL and (severity_text == nil or severity_text == "")
+    trace_statements:
+      - context: resource
+        statements:
+          - set(attributes["service.name"], attributes["container.id"]) where attributes["service.name"] == nil or attributes["service.name"] == ""
+  filter/errors_only:
+    error_mode: ignore
+    log_conditions:
+      - log.severity_number < SEVERITY_NUMBER_ERROR
+  batch:
+    timeout: 5s
+    send_batch_size: 5000
+    send_batch_max_size: 10000
+
+exporters:
+{{- if not $useClickhouse }}
+  file/traces:
+    path: /data/traces/otel-traces.json
+  file/logs:
+    path: /data/logs/otel-logs.json
+{{- end }}
+
+{{- if $useSidecar }}
+  clickhouse:
+    endpoint: http://127.0.0.1:{{ get "kive/bucket" "[[job_name]]_port_clickhouse_http" }}
+    username: {{ if ne $chUser "" }}{{ $chUser }}{{ else }}default{{ end }}
+    password: {{ getSecret "clickhouse_password" }}
+    database: {{ if ne $chDB "" }}{{ $chDB }}{{ else }}otel{{ end }}
+    logs_table_name: otel_logs
+    traces_table_name: otel_traces
+    create_schema: true
+{{- if ne $chTTL "" }}
+    ttl: {{ $chTTL }}
+{{- end }}
+    timeout: 10s
+    compress: lz4
+    async_insert: true
+    sending_queue:
+      enabled: true
+      num_consumers: 4
+      queue_size: 1000
+      batch:
+        flush_timeout: 5s
+        min_size: 1000
+        max_size: 5000
+        sizer: items
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 300s
+{{- else if and (eq $chMode "external") (ne $chEndpoint "") }}
+  clickhouse:
+    endpoint: {{ $chEndpoint }}
+    username: {{ $chUser }}
+    password: {{ $chPass }}
+    database: {{ $chDB }}
+    logs_table_name: otel_logs
+    traces_table_name: otel_traces
+    create_schema: true
+{{- if ne $chTTL "" }}
+    ttl: {{ $chTTL }}
+{{- end }}
+    timeout: 10s
+    async_insert: true
+    sending_queue:
+      enabled: true
+      num_consumers: 4
+      queue_size: 1000
+      batch:
+        flush_timeout: 5s
+        min_size: 1000
+        max_size: 5000
+        sizer: items
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 300s
+{{- else if and (eq $chMode "internal") (ne $chHost "") }}
+  clickhouse:
+    endpoint: tcp://{{ $chHost }}:{{ get "kive/bucket" "clickhouse_port_native_tls" }}?dial_timeout=10s&compress=lz4
+    username: {{ if ne $chUser "" }}{{ $chUser }}{{ else }}default{{ end }}
+    password: {{ $chPass }}
+    database: {{ if ne $chDB "" }}{{ $chDB }}{{ else }}otel{{ end }}
+    logs_table_name: otel_logs
+    traces_table_name: otel_traces
+    create_schema: true
+{{- if ne $chTTL "" }}
+    ttl: {{ $chTTL }}
+{{- end }}
+    timeout: 10s
+    tls:
+      insecure: true
+    async_insert: true
+    sending_queue:
+      enabled: true
+      num_consumers: 4
+      queue_size: 1000
+      batch:
+        flush_timeout: 5s
+        min_size: 1000
+        max_size: 5000
+        sizer: items
+    retry_on_failure:
+      enabled: true
+      initial_interval: 5s
+      max_interval: 30s
+      max_elapsed_time: 300s
+{{- end }}
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_health" }}
+
+service:
+  extensions: [health_check]
+  pipelines:
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/enrich, filter/errors_only, batch]
+      exporters:
+{{- if $useClickhouse }}
+        - clickhouse
+{{- else }}
+        - file/logs
+{{- end }}
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, transform/enrich, batch]
+      exporters:
+{{- if $useClickhouse }}
+        - clickhouse
+{{- else }}
+        - file/traces
+{{- end }}
+  telemetry:
+    metrics:
+      level: normal
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: "0.0.0.0"
+                port: {{ get "kive/bucket" "[[job_name]]_port_metrics" }}

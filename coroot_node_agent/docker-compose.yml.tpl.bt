@@ -1,0 +1,69 @@
+{{- $hasOtel := false -}}
+{{- range split (get "kive/bucket" "active_jobs") "," -}}
+{{- if eq (trim .) "otel_collector" -}}
+{{- $hasOtel = true -}}
+{{- end -}}
+{{- end -}}
+{{- $otelHost := "" -}}
+{{- if $hasOtel -}}
+{{- $otelHost = trim (index (split (get "kive/worker" "otel_collector_workers") ",") 0) -}}
+{{- end -}}
+{{- /* Hard budgets from kive reservation. Node agent runs on every worker, so
+      preserve fractional CPU instead of rounding 600 MHz up to one full core. */ -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
+{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $cpuPeriod := 100000 -}}
+{{- $cpuQuota := max 10000 (div (mul $cpuMHz $cpuPeriod) 2400) -}}
+{{- $imageRegistry := trim (get "vars/bucket" "image_registry") -}}
+
+services:
+  [[job_name]]:
+    image: "{{ $imageRegistry }}/coroot_node_agent:1.34.2-golden1"
+    pull_policy: always
+    container_name: [[job_name]]
+    hostname: "{{ .WorkerIP }}"
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    # Plain Compose ignores deploy.resources. Enforce the reservation directly.
+    mem_limit: {{ $memMB }}m
+    mem_reservation: {{ $minMemMB }}m
+    cpu_period: {{ $cpuPeriod }}
+    cpu_quota: {{ $cpuQuota }}
+    # The observer should be reclaimed before Postgres/ZooKeeper/Vault if the
+    # host itself runs out of memory; its container limit still applies first.
+    oom_score_adj: 500
+    privileged: true
+    pid: "host"
+    volumes:
+      - /sys/kernel/tracing:/sys/kernel/tracing
+      - /sys/kernel/debug:/sys/kernel/debug
+      - /sys/fs/cgroup:/host/sys/fs/cgroup:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./data:/data:z
+    command:
+      - --listen=0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_metrics" }}
+      - --cgroupfs-root=/host/sys/fs/cgroup
+      - --wal-dir=/data
+      # Bound per-node disk usage and log ingestion on database/coordination hosts.
+      - --max-spool-size=256MB
+      - --scrape-interval=15s
+      - --log-per-second=10
+      - --log-burst=100
+{{ if and $hasOtel (ne $otelHost "") }}
+      - --logs-endpoint=http://{{ $otelHost }}:{{ get "kive/bucket" "otel_collector_port_http" }}/v1/logs
+      - --traces-endpoint=http://{{ $otelHost }}:{{ get "kive/bucket" "otel_collector_port_http" }}/v1/traces
+{{ end }}
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: {{ $memMB }}m
+        reservations:
+          memory: {{ $minMemMB }}m

@@ -1,0 +1,11 @@
+{{- /* Sidecar CH budget: job reservation minus collector share. */ -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
+{{- $otelMem := min 512 (max 256 (div $memMB 4)) -}}
+{{- $chMem := max 512 (sub $memMB $otelMem) -}}
+{{- $memBytes := mul $chMem 1048576 -}}
+<clickhouse>
+    <max_server_memory_usage>{{ $memBytes }}</max_server_memory_usage>
+    <max_server_memory_usage_to_ram_ratio>0.9</max_server_memory_usage_to_ram_ratio>
+    <mark_cache_size>{{ div $memBytes 8 }}</mark_cache_size>
+    <uncompressed_cache_size>{{ div $memBytes 16 }}</uncompressed_cache_size>
+</clickhouse>

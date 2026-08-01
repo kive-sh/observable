@@ -1,0 +1,102 @@
+{{- /* Hard budgets from kive reservation (kive/job/<job>/memory MB). */ -}}
+{{- $cfg := "vars/bucket/job/[[job_name]]" -}}
+{{- $chMode := trim (get $cfg "clickhouse") -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
+{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $cores := max 1 (div $cpuMHz 2400) -}}
+{{- $imageRegistry := trim (get "vars/bucket" "image_registry") -}}
+{{- $otelMem := min 512 (max 256 (div $memMB 4)) -}}
+{{- $chMem := max 512 (sub $memMB $otelMem) -}}
+{{- $chHttp := get "kive/bucket" "[[job_name]]_port_clickhouse_http" -}}
+{{- $useSidecar := eq $chMode "sidecar" -}}
+services:
+{{- if $useSidecar }}
+  [[job_name]]_clickhouse:
+    image: clickhouse/clickhouse-server:26.5
+    pull_policy: always
+    container_name: [[job_name]]-clickhouse
+    hostname: "{{ .WorkerIP }}"
+    network_mode: host
+    restart: unless-stopped
+    stop_grace_period: 60s
+    mem_limit: {{ $chMem }}m
+    mem_reservation: {{ max 512 (div $chMem 2) }}m
+    cpus: {{ $cores }}
+    environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DB: {{ trim (get $cfg "clickhouse_database") }}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - ./data/clickhouse:/var/lib/clickhouse:z
+      - ./clickhouse-ports.xml:/etc/clickhouse-server/config.d/ports.xml:ro,z
+      - ./clickhouse-listen.xml:/etc/clickhouse-server/config.d/listen.xml:ro,z
+      - ./clickhouse-logger.xml:/etc/clickhouse-server/config.d/logger.xml:ro,z
+      - ./clickhouse-memory.xml:/etc/clickhouse-server/config.d/memory.xml:ro,z
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+      nproc:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:{{ $chHttp }}/ping | grep -q Ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "{{ $cores }}"
+          memory: {{ $chMem }}m
+        reservations:
+          cpus: "{{ $cores }}"
+          memory: {{ max 512 (div $chMem 2) }}m
+
+{{ end }}
+  [[job_name]]:
+    image: "{{ $imageRegistry }}/otel_collector:0.157.0-golden1"
+    pull_policy: always
+    container_name: [[job_name]]
+    hostname: "{{ .WorkerIP }}"
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    # Non-Swarm Compose ignores deploy.resources; pin limits explicitly.
+    mem_limit: {{ $otelMem }}m
+    mem_reservation: {{ min $otelMem $minMemMB }}m
+    cpus: {{ $cores }}
+{{- if $useSidecar }}
+    depends_on:
+      [[job_name]]_clickhouse:
+        condition: service_healthy
+{{- end }}
+    volumes:
+      # Always job-local ./data. make start force-recreates so a deploy rsync
+      # that replaces that dir cannot leave mounts on deleted inodes.
+      - ./otel-collector-config.yml:/etc/otelcol-contrib/config.yaml:ro,z
+      - ./data:/data:z
+    command:
+      - --config=/etc/otelcol-contrib/config.yaml
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          cpus: "{{ $cores }}"
+          memory: {{ $otelMem }}m
+        reservations:
+          cpus: "{{ $cores }}"
+          memory: {{ min $otelMem $minMemMB }}m

@@ -1,0 +1,22 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: [[job_name]]
+    scheme: https
+    basic_auth:
+      username: {{ getSecret "admin_username" }}
+      password: {{ getSecret "admin_password" }}
+    # Self-scrape stays on loopback; kive's job-name cert may not include a
+    # localhost SAN, so hostname verification cannot be enabled here.
+    tls_config:
+      insecure_skip_verify: true
+    static_configs:
+      - targets: ['127.0.0.1:{{ get "kive/bucket" "[[job_name]]_port_http" }}']
+        labels:
+          kive_job: [[job_name]]
+
+{{ scrapeConfigs }}
+
+{{ ruleFiles }}

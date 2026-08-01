@@ -1,0 +1,21 @@
+job {
+  version("1.2.0")
+  description("Prometheus metrics server (scrape aggregation, alerts, remote write)")
+  selectors("[[job_name]]")
+  max_concurrent_restarts(1)
+  resources(
+    memory(min("512 mb"), max("2048 mb")),
+    cpu(min("1200 mhz"), max("4800 mhz")),
+    ports([[job_name]]_port_http(protocol("https")))
+  )
+  health_check(
+    timeout_seconds(5), wait(attempts(60), interval_seconds(2))
+  )
+  certs(server(pkcs8(false), one(false), subject(common_name("[[job_name]]"))))
+  hook hook_ensure_secrets {
+    executed_on("post_build")
+  }
+  hook hook_health_check {
+    executed_on("readiness")
+  }
+}

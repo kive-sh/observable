@@ -1,0 +1,16 @@
+job {
+  version("1.1.0")
+  description("Coroot node agent (host/container metrics, optional OTLP)")
+  selectors("worker")
+  max_concurrent_restarts(3)
+  resources(
+    memory(min("256 mb"), max("1024 mb")),
+    cpu(min("600 mhz"), max("2400 mhz")),
+    ports([[job_name]]_port_metrics(protocol("http")))
+  )
+  health_check(
+    timeout_seconds(5),
+    wait(attempts(60), interval_seconds(2)),
+    readiness(http(port("[[job_name]]_port_metrics"), path("/metrics"), expect_status(200)))
+  )
+}

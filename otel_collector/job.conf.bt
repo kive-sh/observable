@@ -1,0 +1,33 @@
+job {
+  version("2.3.0")
+  description("OpenTelemetry Collector with ClickHouse sidecar (error logs + traces)")
+  selectors("[[job_name]]")
+  max_concurrent_restarts(1)
+  max_concurrent_starts(1)
+  resources(
+    memory(min("1024 mb"), max("8192 mb")),
+    cpu(min("600 mhz"), max("4800 mhz")),
+    ports(
+      [[job_name]]_port_grpc(protocol("tcp")),
+      [[job_name]]_port_http(protocol("http")),
+      [[job_name]]_port_metrics(protocol("http")),
+      [[job_name]]_port_health(protocol("http")),
+      [[job_name]]_port_clickhouse_http(protocol("http")),
+      [[job_name]]_port_clickhouse_native(protocol("tcp"))
+    )
+  )
+  health_check(
+    timeout_seconds(5),
+    wait(attempts(90), interval_seconds(2)),
+    readiness(http(port("[[job_name]]_port_health"), path("/"), expect_status(200)))
+  )
+  hook hook_ensure_secrets {
+    executed_on("post_build")
+  }
+  hook hook_wait_clickhouse {
+    executed_on("pre_deploy")
+  }
+  hook hook_service {
+    executed_on("cli")
+  }
+}
