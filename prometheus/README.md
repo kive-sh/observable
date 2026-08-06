@@ -7,8 +7,13 @@ Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, 
 Image: `<image_registry>/prometheus:2.55.1-golden1` (compose overrides to
 `user: root` for bind-mount writes). `latest` is published as a convenience
 alias but is not used for deployment. Images are published by the zi3a7k
-image_factory bucket. Set `image_registry` in `workspace/bucket.conf`
-(this workspace uses `192.168.1.195:40000/kive`).
+image_factory bucket and also to GHCR on pushes to `main` / `v*` tags. Set
+`image_registry` in `workspace/bucket.conf` (this workspace uses
+`192.168.1.195:40000/kive`).
+
+```bash
+docker pull ghcr.io/kive-sh/prometheus:2.55.1-golden1
+```
 
 ## Use as a template
 

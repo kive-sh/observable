@@ -7,6 +7,16 @@ scrape of the collector itself is separate).
 
 **Version:** 2.3.0 (collector `0.157.0-golden1`, ClickHouse `26.5`)
 
+Image: `<image_registry>/otel_collector:0.157.0-golden1`. `latest` is
+published as a convenience alias but is not used for deployment. Images are
+published by the zi3a7k image_factory bucket and also to GHCR on pushes to
+`main` / `v*` tags. Set `image_registry` in `workspace/bucket.conf` (this
+workspace uses `192.168.1.195:40000/kive`).
+
+```bash
+docker pull ghcr.io/kive-sh/otel_collector:0.157.0-golden1
+```
+
 ## Role in the stack
 
 ```
