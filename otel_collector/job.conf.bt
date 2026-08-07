@@ -24,9 +24,6 @@ job {
   hook hook_ensure_secrets {
     executed_on("post_build")
   }
-  hook hook_wait_clickhouse {
-    executed_on("pre_deploy")
-  }
   hook hook_service {
     executed_on("cli")
   }

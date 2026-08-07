@@ -3,12 +3,13 @@
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
 {{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
 {{- $cores := max 1 (div $cpuMHz 2400) -}}
-{{- $imageRegistry := trim (get "vars/bucket" "image_registry") -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
+{{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
 services:
   [[job_name]]:
     image: "{{ $imageRegistry }}/prometheus:2.55.1-golden1"
     pull_policy: always
-    container_name: [[job_name]]-server
+    container_name: [[bucket_id]]-[[job_name]]-server
     hostname: "{{ .WorkerIP }}"
     restart: unless-stopped
     stop_grace_period: 30s

@@ -1,6 +1,6 @@
 # coroot_node_agent
 
-Coroot node agent — eBPF host/container telemetry and optional OTLP export to
+Coroot node agent — eBPF host/container telemetry and always-on OTLP export to
 `otel_collector`. It runs on every kive worker via the `worker` selector,
 including dedicated Postgres, ZooKeeper, and Vault hosts.
 
@@ -51,6 +51,7 @@ compete with the workload it observes:
 | WAL spool | `256MB` per node | Bounds agent disk use during collector outages |
 | Collection interval | `15s` | Coroot default; explicit and predictable |
 | Log ingestion | 10/s, burst 100 | Bounds parsing/export pressure from noisy containers |
+| Container scope | `--container-allowlist=^/docker/<bucket_id>-` | Only this bucket’s prefixed containers; host `/var/log` skipped |
 | Agent logs | local driver, 10MB × 3 | Prevent container logs filling worker disks |
 | Restart | `always`; 20s grace | Recover after host reboot and flush cleanly |
 | Upgrade concurrency | 1 | Preserve cluster-wide visibility during rollout |
@@ -81,12 +82,18 @@ Postgres/ZooKeeper/Vault own their service-specific host tuning.
 | `_prometheus/alerts/alerts.yaml.bt` | Availability / CPU / memory / disk / net |
 | `_prometheus/dashboards/*.html.bt` | Prometheus consoles |
 
-## OTLP (optional)
+## OTLP
 
-When `otel_collector` is an active job, compose adds `--logs-endpoint` / `--traces-endpoint` to the first otel worker.
+Compose always adds `--logs-endpoint` / `--traces-endpoint` to the first
+`otel_collector` worker (`otel_collector` is always deployed).
+
+The agent only monitors containers whose Docker name matches this bucket
+(`--container-allowlist=^/docker/<bucket_id>-`). Host `/var/log`, journald, and
+containers from other buckets are skipped. Container names are
+`<bucket_id>-<job>` (plus service suffixes such as `-server` / `-clickhouse`).
 
 The local WAL under `./data` buffers export interruptions up to 256MB. Metrics
-remain available directly from `/metrics` even without `otel_collector`.
+remain available directly from `/metrics`.
 
 ## Deploy
 
@@ -99,7 +106,7 @@ After deploy, verify coverage and limits:
 
 ```bash
 kive health_check --jobs coroot_node_agent --wait --verbose
-sudo docker inspect coroot_node_agent \
+sudo docker inspect "$(sudo docker ps -q --filter name=coroot_node_agent)" \
   --format 'memory={{.HostConfig.Memory}} quota={{.HostConfig.CpuQuota}} period={{.HostConfig.CpuPeriod}} oom={{.HostConfig.OomScoreAdj}}'
 ```
 

@@ -1,6 +1,5 @@
 {{- /* Hard budgets from kive reservation (kive/job/<job>/memory MB). */ -}}
 {{- $cfg := "vars/bucket/job/[[job_name]]" -}}
-{{- $chMode := trim (get $cfg "clickhouse") -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
 {{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
@@ -9,13 +8,11 @@
 {{- $otelMem := min 512 (max 256 (div $memMB 4)) -}}
 {{- $chMem := max 512 (sub $memMB $otelMem) -}}
 {{- $chHttp := get "kive/bucket" "[[job_name]]_port_clickhouse_http" -}}
-{{- $useSidecar := eq $chMode "sidecar" -}}
 services:
-{{- if $useSidecar }}
   [[job_name]]_clickhouse:
     image: clickhouse/clickhouse-server:26.5
     pull_policy: always
-    container_name: [[job_name]]-clickhouse
+    container_name: [[bucket_id]]-[[job_name]]-clickhouse
     hostname: "{{ .WorkerIP }}"
     network_mode: host
     restart: unless-stopped
@@ -61,11 +58,10 @@ services:
           cpus: "{{ $cores }}"
           memory: {{ max 512 (div $chMem 2) }}m
 
-{{ end }}
   [[job_name]]:
     image: "{{ $imageRegistry }}/otel_collector:0.157.0-golden1"
     pull_policy: always
-    container_name: [[job_name]]
+    container_name: [[bucket_id]]-[[job_name]]
     hostname: "{{ .WorkerIP }}"
     network_mode: host
     restart: unless-stopped
@@ -75,11 +71,9 @@ services:
     mem_limit: {{ $otelMem }}m
     mem_reservation: {{ min $otelMem $minMemMB }}m
     cpus: {{ $cores }}
-{{- if $useSidecar }}
     depends_on:
       [[job_name]]_clickhouse:
         condition: service_healthy
-{{- end }}
     volumes:
       # Always job-local ./data. make start force-recreates so a deploy rsync
       # that replaces that dir cannot leave mounts on deleted inodes.

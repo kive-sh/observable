@@ -8,7 +8,7 @@
 
 ```bash
 docker ps --filter name=prometheus
-docker logs prometheus-server --tail 80
+docker logs "$(docker ps -q --filter name=prometheus-server)" --tail 80
 PORT=$(kive cat kv get kive/bucket prometheus_port_http)
 curl -s --cacert ./certs/ca-trust.crt --resolve "prometheus:${PORT}:127.0.0.1" \
   -u "$USER:$PASS" "https://prometheus:${PORT}/-/healthy"

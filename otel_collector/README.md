@@ -1,9 +1,9 @@
 # otel_collector
 
-OpenTelemetry Collector with a **ClickHouse sidecar**. Receives OTLP
-logs/traces from agents (e.g. `coroot_node_agent`) and writes them into
-ClickHouse tables. It does **not** ingest application metrics (Prometheus
-scrape of the collector itself is separate).
+OpenTelemetry Collector with an always-on **in-bucket ClickHouse sidecar**.
+Receives OTLP logs/traces from agents (e.g. `coroot_node_agent`) and writes
+them into local ClickHouse tables. It does **not** ingest application metrics
+(Prometheus scrape of the collector itself is separate).
 
 **Version:** 2.3.0 (collector `0.157.0-golden1`, ClickHouse `26.5`)
 
@@ -76,11 +76,12 @@ worker {
 
 ## Configuration
 
+ClickHouse is always the in-bucket sidecar (no off / external / internal modes).
+
 ```text
 job otel_collector {
   memory("3072 mb")
   cpu("1200 mhz")
-  clickhouse("sidecar")       # sidecar | off | external | internal
   clickhouse_database("otel")
   clickhouse_ttl("")          # e.g. "168h"
 }
@@ -119,5 +120,4 @@ curl -s "http://default:${PASS}@192.168.1.195:$(kive cat kv get kive/bucket otel
 | Hook | When | Description |
 |------|------|-------------|
 | `hook_ensure_secrets` | post_build | ClickHouse password |
-| `hook_wait_clickhouse` | pre_deploy | Remote CH wait when `internal` |
 | `hook_service` | cli | Marker |

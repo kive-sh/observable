@@ -1,13 +1,4 @@
-{{- $hasOtel := false -}}
-{{- range split (get "kive/bucket" "active_jobs") "," -}}
-{{- if eq (trim .) "otel_collector" -}}
-{{- $hasOtel = true -}}
-{{- end -}}
-{{- end -}}
-{{- $otelHost := "" -}}
-{{- if $hasOtel -}}
-{{- $otelHost = trim (index (split (get "kive/worker" "otel_collector_workers") ",") 0) -}}
-{{- end -}}
+{{- $otelHost := trim (index (split (get "kive/worker" "otel_collector_workers") ",") 0) -}}
 {{- /* Hard budgets from kive reservation. Node agent runs on every worker, so
       preserve fractional CPU instead of rounding 600 MHz up to one full core. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
@@ -21,7 +12,7 @@ services:
   [[job_name]]:
     image: "{{ $imageRegistry }}/coroot_node_agent:1.34.2-golden1"
     pull_policy: always
-    container_name: [[job_name]]
+    container_name: [[bucket_id]]-[[job_name]]
     hostname: "{{ .WorkerIP }}"
     network_mode: host
     restart: unless-stopped
@@ -37,6 +28,8 @@ services:
     oom_score_adj: 500
     privileged: true
     pid: "host"
+    environment:
+      COROOT_LOG_MONITORING: enabled
     volumes:
       - /sys/kernel/tracing:/sys/kernel/tracing
       - /sys/kernel/debug:/sys/kernel/debug
@@ -52,10 +45,10 @@ services:
       - --scrape-interval=15s
       - --log-per-second=10
       - --log-burst=100
-{{ if and $hasOtel (ne $otelHost "") }}
+      # Only monitor containers named for this bucket (host /var/log + other buckets skipped).
+      - --container-allowlist=^/docker/[[bucket_id]]-
       - --logs-endpoint=http://{{ $otelHost }}:{{ get "kive/bucket" "otel_collector_port_http" }}/v1/logs
       - --traces-endpoint=http://{{ $otelHost }}:{{ get "kive/bucket" "otel_collector_port_http" }}/v1/traces
-{{ end }}
     logging:
       driver: local
       options:

@@ -1,6 +1,6 @@
 job {
   version("1.1.0")
-  description("Coroot node agent (host/container metrics, optional OTLP)")
+  description("Coroot node agent (host/container metrics, OTLP to otel_collector)")
   selectors("worker")
   max_concurrent_restarts(3)
   resources(

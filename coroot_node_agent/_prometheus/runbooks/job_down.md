@@ -22,8 +22,8 @@ On the affected host:
 
 ```bash
 sudo docker ps --filter name=coroot_node_agent
-sudo docker logs coroot_node_agent --tail 100
-sudo docker inspect coroot_node_agent \
+sudo docker logs "$(sudo docker ps -q --filter name=coroot_node_agent)" --tail 100
+sudo docker inspect "$(sudo docker ps -q --filter name=coroot_node_agent)" \
   --format 'state={{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} memory={{.HostConfig.Memory}} quota={{.HostConfig.CpuQuota}}'
 ```
 
