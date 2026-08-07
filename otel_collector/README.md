@@ -20,21 +20,29 @@ docker pull ghcr.io/kive-sh/otel_collector:0.157.0-golden1
 ## Role in the stack
 
 ```
-coroot_node_agent  --OTLP-->  otel_collector  --error logs-->  otel.otel_logs
-                                              --traces----->  otel.otel_traces
+coroot_node_agent  --OTLP-->  otel_collector  --logs---->  otel.otel_logs
+                                              --traces-->  otel.otel_traces
 ```
+
+Volume/scope filtering is on `coroot_node_agent` (container allowlist +
+log rate limits). The collector accepts all OTLP it receives.
 
 ### Pipelines
 
 | Signal | Processors | Destination |
 |--------|------------|-------------|
-| **logs** | enrich → errors-only filter → batch | `otel.otel_logs` |
-| **traces** | enrich → batch | `otel.otel_traces` |
+| **logs** | enrich → client.address → batch | `otel.otel_logs` |
+| **traces** | enrich → client.address → batch | `otel.otel_traces` |
 
 `transform/enrich` copies coroot `container.id` / `host.*` onto resource
-attributes (so `ServiceName` and maps fill in) and maps `[ERROR]` /
-`[FATAL]` / `[CRITICAL]` body text onto severity. `filter/errors_only`
-then drops anything below ERROR.
+attributes (so `ServiceName` and maps fill in), derives `kive.bucket` /
+`kive.job` from `/docker/<bucket>-<service>` container ids (stripping
+`-server` / `-clickhouse` suffixes), and maps `[ERROR]` / `[FATAL]` /
+`[CRITICAL]` body text plus JSON `"level":"error"` onto severity.
+`attributes/client_address` copies the OTLP connection peer into
+`LogAttributes['client.address']` (Observe Logs **IP** column). With host
+networking that is the agent host that opened the OTLP connection, not an
+in-app end-user IP.
 
 ## ClickHouse tables (`create_schema: true`)
 
@@ -47,6 +55,8 @@ Optional TTL via `clickhouse_ttl` in vars (e.g. `"168h"`). Empty = no TTL.
 
 ```sql
 SELECT Timestamp, SeverityText, ServiceName, Body,
+       LogAttributes['client.address'] AS source_ip,
+       ResourceAttributes['kive.job'] AS job,
        ResourceAttributes, LogAttributes
 FROM otel.otel_logs
 ORDER BY Timestamp DESC

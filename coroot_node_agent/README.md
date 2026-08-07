@@ -90,10 +90,13 @@ Redeploy Prometheus after changing `_prometheus/alerts` or scrape templates so
 Compose always adds `--logs-endpoint` / `--traces-endpoint` to the first
 `otel_collector` worker (`otel_collector` is always deployed).
 
-The agent only monitors containers whose Docker name matches this bucket
-(`--container-allowlist=^/docker/<bucket_id>-`). Host `/var/log`, journald, and
-containers from other buckets are skipped. Container names are
-`<bucket_id>-<job>` (plus service suffixes such as `-server` / `-clickhouse`).
+The agent is the only log filter before ClickHouse: it monitors containers
+whose Docker name matches this bucket
+(`--container-allowlist=^/docker/<bucket_id>-`) and caps export with
+`--log-per-second` / `--log-burst`. Host `/var/log`, journald, and containers
+from other buckets are skipped. `otel_collector` stores whatever OTLP it
+receives. Container names are `<bucket_id>-<job>` (plus service suffixes such
+as `-server` / `-clickhouse`).
 
 The local WAL under `./data` buffers export interruptions up to 256MB. Metrics
 remain available directly from `/metrics`.

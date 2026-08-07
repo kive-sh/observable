@@ -6,16 +6,26 @@ receivers:
     protocols:
       grpc:
         endpoint: 0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_grpc" }}
+        include_metadata: true
       http:
         endpoint: 0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_http" }}
+        include_metadata: true
 
 processors:
   memory_limiter:
     check_interval: 1s
     limit_percentage: 80
     spike_limit_percentage: 25
+  # Copy OTLP peer IP (agent → collector) onto log/span attributes for ClickHouse.
+  # Observe Logs maps LogAttributes['client.address'] → source_ip / IP column.
+  attributes/client_address:
+    actions:
+      - key: client.address
+        from_context: client.address
+        action: upsert
   # Normalize coroot/container fields into resource attrs (ClickHouse ServiceName /
-  # ResourceAttributes / LogAttributes) and map [ERROR] body text onto severity.
+  # ResourceAttributes / LogAttributes), derive kive.job/kive.bucket from the
+  # /docker/<bucket>-<service> container id, and map [ERROR] / JSON level onto severity.
   transform/enrich:
     error_mode: ignore
     log_statements:
@@ -26,8 +36,15 @@ processors:
           - set(resource.attributes["host.name"], attributes["host.name"]) where resource.attributes["host.name"] == nil and attributes["host.name"] != nil
           - set(resource.attributes["host.id"], attributes["host.id"]) where resource.attributes["host.id"] == nil and attributes["host.id"] != nil
           - set(resource.attributes["container.id"], attributes["container.id"]) where resource.attributes["container.id"] == nil and attributes["container.id"] != nil
+          # Observe Logs filters on ResourceAttributes['kive.job']; Coroot does not
+          # export Docker labels, so derive job/bucket from container.id.
+          - set(resource.attributes["kive.bucket"], "[[bucket_id]]") where IsMatch(resource.attributes["container.id"], "^/docker/[[bucket_id]]-")
+          - set(resource.attributes["kive.job"], ExtractPatterns(resource.attributes["container.id"], "^/docker/[[bucket_id]]-(?P<job>.+)$")["job"]) where IsMatch(resource.attributes["container.id"], "^/docker/[[bucket_id]]-")
+          - replace_pattern(resource.attributes["kive.job"], "-(clickhouse|server)$", "") where resource.attributes["kive.job"] != nil
           - set(severity_number, SEVERITY_NUMBER_ERROR) where IsMatch(body, "(?i)\\[ERROR\\]")
           - set(severity_number, SEVERITY_NUMBER_FATAL) where IsMatch(body, "(?i)\\[(FATAL|CRITICAL)\\]")
+          - set(severity_number, SEVERITY_NUMBER_ERROR) where IsMatch(body, "(?i)\"level\"\\s*:\\s*\"error\"")
+          - set(severity_number, SEVERITY_NUMBER_FATAL) where IsMatch(body, "(?i)\"level\"\\s*:\\s*\"(fatal|critical)\"")
           - set(severity_number, SEVERITY_NUMBER_ERROR) where IsMatch(severity_text, "(?i)^(error|fatal|critical)$")
           - set(severity_text, "ERROR") where severity_number >= SEVERITY_NUMBER_ERROR and severity_number < SEVERITY_NUMBER_FATAL and (severity_text == nil or severity_text == "")
           - set(severity_text, "FATAL") where severity_number >= SEVERITY_NUMBER_FATAL and (severity_text == nil or severity_text == "")
@@ -35,10 +52,6 @@ processors:
       - context: resource
         statements:
           - set(attributes["service.name"], attributes["container.id"]) where attributes["service.name"] == nil or attributes["service.name"] == ""
-  filter/errors_only:
-    error_mode: ignore
-    log_conditions:
-      - log.severity_number < SEVERITY_NUMBER_ERROR
   batch:
     timeout: 5s
     send_batch_size: 5000
@@ -87,12 +100,12 @@ service:
   pipelines:
     logs:
       receivers: [otlp]
-      processors: [memory_limiter, transform/enrich, filter/errors_only, batch]
+      processors: [memory_limiter, transform/enrich, attributes/client_address, batch]
       exporters:
         - clickhouse
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, transform/enrich, batch]
+      processors: [memory_limiter, transform/enrich, attributes/client_address, batch]
       exporters:
         - clickhouse
   telemetry:

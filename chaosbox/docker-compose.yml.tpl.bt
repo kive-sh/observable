@@ -19,7 +19,8 @@ services:
       - -logs=/logs
     restart: unless-stopped
     logging:
-      driver: local
+      # json-file so coroot_node_agent can tail stdout (local driver is not supported).
+      driver: json-file
       options:
         max-size: "10m"
         max-file: "3"
