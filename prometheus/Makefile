@@ -1,4 +1,4 @@
-.PHONY: start stop restart fix-data-perms fix-certs-perms tune-host
+.PHONY: start stop restart status fix-data-perms fix-certs-perms tune-host
 
 tune-host:
 	@chmod 0755 ./tune-host.sh
@@ -26,3 +26,6 @@ stop:
 
 restart: tune-host fix-data-perms fix-certs-perms
 	docker compose up -d --force-recreate --remove-orphans
+
+status:
+	docker compose ps

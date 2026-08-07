@@ -40,7 +40,7 @@ the same change.
 | **GOMAXPROCS** | Match Go runtime to pinned cores | same cores formula |
 | **ulimits** | Avoid FD / process exhaustion under scrape fanout | nofile/nproc 65536 |
 | **restart / grace** | Survive host restarts; clean stop | `restart: always`, `stop_grace_period: 30s` |
-| **Health** | Authenticated HTTPS `/-/healthy` | `hook_health_check` (kive CA + basic auth) |
+| **Health** | Authenticated HTTPS `/-/healthy` | `hook_health_check` via `kive.http_request` (bucket CA + basic auth) |
 | **Self-monitor** | Alerts + health dashboard | `_prometheus/` |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden1` |
 | **Host OS** | Prometheus-only FD ceilings + THP off | `tune-host.sh` on `make start`/`restart` |
@@ -131,7 +131,7 @@ No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs.
 | Hook | When | Description |
 |------|------|-------------|
 | `hook_ensure_secrets` | post_build | admin username/password + bcrypt hash |
-| `hook_health_check` | health_check | HTTPS `/-/healthy` with kive CA verification and basic auth |
+| `hook_health_check` | health_check | HTTPS `/-/healthy` via `kive.http_request` (bucket CA + basic auth) |
 
 Manifest `health_check.checks` stays empty because `/-/healthy` requires basic
 auth; the hook is the authoritative gate.
@@ -145,7 +145,11 @@ auth; the hook is the authoritative gate.
 | `prometheus.yml.tpl.bt` | Self-scrape (`kive_job` label) + `{{ scrapeConfigs }}` / `{{ ruleFiles }}` |
 | `web.config.yml.tpl` | TLS server certificate and basic auth users |
 | `tune-host.sh` | Prometheus-only host FD / THP tuning |
-| `_prometheus/` | Self-alerts, health dashboard, runbooks |
+| `_prometheus/` | Self-alerts (availability, TSDB pressure, WAL/compaction), Observe `health.js` plugin, runbooks |
+
+After changing any job’s `_prometheus/alerts` or `scrape.yaml.tpl`, rebuild and
+redeploy **this** Prometheus job so `{{ scrapeConfigs }}` / `{{ ruleFiles }}`
+regenerate.
 
 ## Deploy
 

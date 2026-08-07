@@ -7,7 +7,7 @@
 {{- $imageRegistry := trim (get "vars/bucket" "image_registry") -}}
 {{- $otelMem := min 512 (max 256 (div $memMB 4)) -}}
 {{- $chMem := max 512 (sub $memMB $otelMem) -}}
-{{- $chHttp := get "kive/bucket" "[[job_name]]_port_clickhouse_http" -}}
+{{- $chHttps := get "kive/bucket" "[[job_name]]_port_clickhouse_https" -}}
 services:
   [[job_name]]_clickhouse:
     image: clickhouse/clickhouse-server:26.5
@@ -27,10 +27,13 @@ services:
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
     volumes:
       - ./data/clickhouse:/var/lib/clickhouse:z
+      - ./certs:/etc/clickhouse-server/certs:ro,z
       - ./clickhouse-ports.xml:/etc/clickhouse-server/config.d/ports.xml:ro,z
       - ./clickhouse-listen.xml:/etc/clickhouse-server/config.d/listen.xml:ro,z
       - ./clickhouse-logger.xml:/etc/clickhouse-server/config.d/logger.xml:ro,z
       - ./clickhouse-memory.xml:/etc/clickhouse-server/config.d/memory.xml:ro,z
+      - ./clickhouse-openssl.xml:/etc/clickhouse-server/config.d/openssl.xml:ro,z
+      - ./clickhouse-prometheus.xml:/etc/clickhouse-server/config.d/prometheus.xml:ro,z
     ulimits:
       nofile:
         soft: 262144
@@ -39,7 +42,7 @@ services:
         soft: 65536
         hard: 65536
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:{{ $chHttp }}/ping | grep -q Ok"]
+      test: ["CMD-SHELL", "wget -qO- --no-check-certificate https://127.0.0.1:{{ $chHttps }}/ping | grep -q Ok"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -57,6 +60,10 @@ services:
         reservations:
           cpus: "{{ $cores }}"
           memory: {{ max 512 (div $chMem 2) }}m
+    labels:
+      kive.bucket: "{{ .BucketID }}"
+      kive.job: "{{ .Job }}"
+      kive.allocation: "{{ .AllocationID }}"
 
   [[job_name]]:
     image: "{{ $imageRegistry }}/otel_collector:0.157.0-golden1"
@@ -78,6 +85,7 @@ services:
       # Always job-local ./data. make start force-recreates so a deploy rsync
       # that replaces that dir cannot leave mounts on deleted inodes.
       - ./otel-collector-config.yml:/etc/otelcol-contrib/config.yaml:ro,z
+      - ./certs:/certs:ro,z
       - ./data:/data:z
     command:
       - --config=/etc/otelcol-contrib/config.yaml
@@ -94,3 +102,7 @@ services:
         reservations:
           cpus: "{{ $cores }}"
           memory: {{ min $otelMem $minMemMB }}m
+    labels:
+      kive.bucket: "{{ .BucketID }}"
+      kive.job: "{{ .Job }}"
+      kive.allocation: "{{ .AllocationID }}"

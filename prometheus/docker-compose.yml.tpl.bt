@@ -55,3 +55,7 @@ services:
         reservations:
           cpus: "{{ $cores }}"
           memory: {{ $minMemMB }}m
+    labels:
+      kive.bucket: "{{ .BucketID }}"
+      kive.job: "{{ .Job }}"
+      kive.allocation: "{{ .AllocationID }}"

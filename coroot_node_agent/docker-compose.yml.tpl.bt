@@ -60,3 +60,7 @@ services:
           memory: {{ $memMB }}m
         reservations:
           memory: {{ $minMemMB }}m
+    labels:
+      kive.bucket: "{{ .BucketID }}"
+      kive.job: "{{ .Job }}"
+      kive.allocation: "{{ .AllocationID }}"

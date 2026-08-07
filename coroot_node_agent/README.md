@@ -79,8 +79,11 @@ Postgres/ZooKeeper/Vault own their service-specific host tuning.
 | `job.conf.bt` | Ports, health check |
 | `docker-compose.yml.tpl.bt` | Coroot node agent image, host network |
 | `_prometheus/scrape.yaml.tpl` | `kive:job` + `{{ .Job }}_port_metrics` |
-| `_prometheus/alerts/alerts.yaml.bt` | Availability / CPU / memory / disk / net |
-| `_prometheus/dashboards/*.html.bt` | Prometheus consoles |
+| `_prometheus/alerts/alerts.yaml.bt` | Availability / CPU / memory / disk (usage, IO, latency) / net (tx+rx) / containers |
+| `_prometheus/dashboards/*.js` | Observe Monitoring plugins (`nodes`, `node_detail`) |
+
+Redeploy Prometheus after changing `_prometheus/alerts` or scrape templates so
+`{{ ruleFiles }}` / `{{ scrapeConfigs }}` regenerate.
 
 ## OTLP
 

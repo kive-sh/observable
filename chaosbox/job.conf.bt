@@ -1,0 +1,8 @@
+version("1.0.0")
+description("Chaosbox test service")
+selectors("worker")
+resources {
+  ports {
+    [[job_name]]_port_http { protocol("http"); exposure("public"); };
+  };
+};

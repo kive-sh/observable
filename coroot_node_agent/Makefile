@@ -1,4 +1,4 @@
-.PHONY: start stop restart fix-data-perms
+.PHONY: start stop restart status fix-data-perms
 
 fix-data-perms:
 	@mkdir -p ./data
@@ -12,3 +12,6 @@ stop:
 
 restart: fix-data-perms
 	docker compose up -d --force-recreate --remove-orphans
+
+status:
+	docker compose ps

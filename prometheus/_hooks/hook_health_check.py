@@ -4,38 +4,10 @@
 from __future__ import annotations
 
 import base64
-import ssl
 import sys
-import urllib.error
-import urllib.request
 
 import kive
 import prometheus_lib as prom
-
-
-def check_https(
-    url: str,
-    username: str,
-    password: str,
-    context: ssl.SSLContext,
-    timeout: float = 10,
-) -> tuple[int, str]:
-    auth = base64.b64encode(f"{username}:{password}".encode()).decode()
-    request = urllib.request.Request(
-        url,
-        headers={"Authorization": f"Basic {auth}"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout, context=context) as response:
-            if response.status != 200:
-                return response.status, f"status {response.status} want 200"
-            return 0, ""
-    except urllib.error.HTTPError as exc:
-        return exc.code, f"status {exc.code} want 200"
-    except urllib.error.URLError as exc:
-        return 1, str(exc.reason)
-    except ssl.SSLError as exc:
-        return 1, str(exc)
 
 
 def main() -> int:
@@ -48,15 +20,25 @@ def main() -> int:
     host = kive.allocation_ip()
     port = prom.https_port()
     url = f"https://{host}:{port}/-/healthy"
+    auth = base64.b64encode(f"{username}:{password}".encode()).decode()
 
     try:
-        context = prom.ssl_context()
-    except (OSError, ssl.SSLError) as exc:
-        sys.stderr.write(f"{prom.job()} TLS setup failed: {exc}\n")
+        # Job leaf certs use IP SANs (CN is not used for name verify). Leave
+        # server_name unset so Go matches the dialed allocation IP.
+        out = kive.http_request(
+            "GET",
+            url,
+            headers={"Authorization": f"Basic {auth}"},
+            timeout_seconds=10,
+            tls={"ca": "bucket"},
+        )
+    except Exception as exc:  # noqa: BLE001 — surface dial/policy failures to operators
+        sys.stderr.write(f"{prom.job()} health check failed on {url}: {exc}\n")
         return 1
 
-    code, err = check_https(url, username, password, context)
-    if code != 0:
+    status = out.get("status_code")
+    if status != 200:
+        err = out.get("error") or f"status {status} want 200"
         sys.stderr.write(f"{prom.job()} health check failed on {url}: {err}\n")
         return 1
 

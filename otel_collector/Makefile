@@ -1,4 +1,4 @@
-.PHONY: start stop restart fix-data-perms
+.PHONY: start stop restart status fix-data-perms fix-certs-perms
 
 fix-data-perms:
 	@mkdir -p ./data/traces ./data/logs ./data/clickhouse
@@ -6,11 +6,22 @@ fix-data-perms:
 	@chmod 0777 ./data ./data/traces ./data/logs || true
 	@chmod 0777 ./data/clickhouse || true
 
-start: fix-data-perms
+fix-certs-perms:
+	@for file in ./certs/server.crt ./certs/server.key ./certs/ca-trust.crt; do \
+		test -f "$$file" || { echo "missing required certificate: $$file" >&2; exit 1; }; \
+	done
+	# ClickHouse (101) and collector (10001) both need to read the key.
+	chmod 0755 ./certs
+	chmod 0644 ./certs/server.crt ./certs/ca-trust.crt ./certs/server.key
+
+start: fix-data-perms fix-certs-perms
 	docker compose up -d --force-recreate --remove-orphans
 
 stop:
 	docker compose down --remove-orphans
 
-restart: fix-data-perms
+restart: fix-data-perms fix-certs-perms
 	docker compose up -d --force-recreate --remove-orphans
+
+status:
+	docker compose ps

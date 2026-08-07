@@ -1,2 +1,2 @@
-_partial.html
-worker_detail.html
+# Optional gitignore-style patterns for legacy console index only.
+# Observe Monitoring uses *.js plugins; they are never listed here.

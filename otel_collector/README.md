@@ -3,9 +3,9 @@
 OpenTelemetry Collector with an always-on **in-bucket ClickHouse sidecar**.
 Receives OTLP logs/traces from agents (e.g. `coroot_node_agent`) and writes
 them into local ClickHouse tables. It does **not** ingest application metrics
-(Prometheus scrape of the collector itself is separate).
+(Prometheus scrapes collector self-metrics and ClickHouse `/metrics` separately).
 
-**Version:** 2.3.0 (collector `0.157.0-golden1`, ClickHouse `26.5`)
+**Version:** 2.5.0 (collector `0.157.0-golden1`, ClickHouse `26.5`)
 
 Image: `<image_registry>/otel_collector:0.157.0-golden1`. `latest` is
 published as a convenience alias but is not used for deployment. Images are
@@ -76,7 +76,8 @@ worker {
 
 ## Configuration
 
-ClickHouse is always the in-bucket sidecar (no off / external / internal modes).
+ClickHouse is always the in-bucket **single-instance** sidecar (HTTPS-only
+query/API; no off / external / cluster modes).
 
 ```text
 job otel_collector {
@@ -100,18 +101,51 @@ kive deploy --jobs otel_collector
 | `otel_collector_port_http` | OTLP HTTP (coroot) |
 | `otel_collector_port_metrics` | Collector self-metrics |
 | `otel_collector_port_health` | Health extension |
-| `otel_collector_port_clickhouse_http` | Sidecar HTTP (otel exporter + `/ping`) |
-| `otel_collector_port_clickhouse_native` | Sidecar native TCP (admin client) |
+| `otel_collector_port_clickhouse_https` | Sidecar HTTPS (otel exporter + `/ping`) |
+| `otel_collector_port_clickhouse_metrics` | Sidecar Prometheus `/metrics` (HTTP) |
+
+ClickHouse is **HTTPS-only** for the query/API interface: HTTP, native TCP,
+secure TCP, and interserver ports are disabled (single-instance sidecar). The
+Prometheus metrics listener stays on its own HTTP port for scraping.
+
+Prometheus scrapes both targets via `_prometheus/scrape.yaml.tpl`
+(`otel_collector` + `otel_collector_clickhouse`). Redeploy Prometheus after
+changing scrape config **or alert rules** so `{{ scrapeConfigs }}` /
+`{{ ruleFiles }}` regenerate.
+
+### Alerts and runbooks
+
+Alert rules live in `_prometheus/alerts/alerts.yaml.bt` and are aggregated
+into the Prometheus server via `{{ ruleFiles }}`. Runbooks are under
+`_prometheus/runbooks/`.
+
+| Group | Covers |
+|-------|--------|
+| Availability | Collector `up`, ClickHouse sidecar `up` |
+| Pipeline | Exporter send/enqueue failures, queue fullness, receiver refused, memory_limiter drops |
+| ClickHouse | Readonly, disk free %, too many parts, query errors |
+
+```bash
+kive build
+kive deploy --jobs otel_collector
+# Pick up new rules in the central server:
+kive deploy --jobs prometheus
+```
 
 ### Sidecar
 
 - Password: `secrets/job/otel_collector/clickhouse_password`
 - Data: `./data/clickhouse`
-- Exporter: HTTP to local ClickHouse with `sending_queue.batch` inserts
+- TLS: kive-issued `./certs/server.crt`, `server.key`, `ca-trust.crt` (manifest
+  `certs { server }`)
+- Exporter: HTTPS to ClickHouse on the worker IP with `ca_file` verification
+- Metrics: built-in Prometheus endpoint on `*_port_clickhouse_metrics` (HTTP)
 
 ```bash
 PASS=$(kive cat kv get --reveal secrets/job/otel_collector clickhouse_password | awk '/^value:/{print $2}')
-curl -s "http://default:${PASS}@192.168.1.195:$(kive cat kv get kive/bucket otel_collector_port_clickhouse_http | awk '/^value:/{print $2}')/" \
+CH_HTTPS=$(kive cat kv get kive/bucket otel_collector_port_clickhouse_https | awk '/^value:/{print $2}')
+curl -s --cacert ./certs/ca-trust.crt \
+  "https://default:${PASS}@192.168.1.195:${CH_HTTPS}/" \
   --data-binary "SHOW TABLES FROM otel"
 ```
 

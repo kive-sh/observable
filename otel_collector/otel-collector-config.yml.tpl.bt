@@ -46,7 +46,8 @@ processors:
 
 exporters:
   clickhouse:
-    endpoint: http://127.0.0.1:{{ get "kive/bucket" "[[job_name]]_port_clickhouse_http" }}
+    # Use worker IP so TLS name/IP SAN verification matches kive server certs.
+    endpoint: https://{{ .WorkerIP }}:{{ get "kive/bucket" "[[job_name]]_port_clickhouse_https" }}
     username: default
     password: {{ getSecret "clickhouse_password" }}
     database: {{ if ne $chDB "" }}{{ $chDB }}{{ else }}otel{{ end }}
@@ -59,6 +60,9 @@ exporters:
     timeout: 10s
     compress: lz4
     async_insert: true
+    tls:
+      ca_file: /certs/ca-trust.crt
+      insecure_skip_verify: false
     sending_queue:
       enabled: true
       num_consumers: 4

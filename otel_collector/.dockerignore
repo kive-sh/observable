@@ -1,4 +1,5 @@
 data
+certs
 *.tpl
 *.bt
 _prometheus

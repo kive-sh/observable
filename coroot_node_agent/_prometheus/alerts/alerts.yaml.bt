@@ -169,6 +169,38 @@ groups:
           description: "linear prediction on {{ $labels.device }} ({{ $labels.mount_point }}) (instance {{ $labels.instance }}) shows disk full in less than 24 hours"
           runbook: disk_usage_high
 
+      - alert: [[job_name]] high disk read latency
+        expr: |
+          (
+            rate(node_resources_disk_read_time_seconds_total[5m])
+            / rate(node_resources_disk_reads_total[5m])
+          ) * 1000 > 100
+          and rate(node_resources_disk_reads_total[5m]) > 0
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] high disk read latency on {{ $labels.instance }}"
+          description: "disk {{ $labels.device }} average read latency is {{ $value | printf \"%.0f\" }}ms (instance {{ $labels.instance }})"
+          runbook: disk_usage_high
+
+      - alert: [[job_name]] high disk write latency
+        expr: |
+          (
+            rate(node_resources_disk_write_time_seconds_total[5m])
+            / rate(node_resources_disk_writes_total[5m])
+          ) * 1000 > 100
+          and rate(node_resources_disk_writes_total[5m]) > 0
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] high disk write latency on {{ $labels.instance }}"
+          description: "disk {{ $labels.device }} average write latency is {{ $value | printf \"%.0f\" }}ms (instance {{ $labels.instance }})"
+          runbook: disk_usage_high
+
   # ── Network ──────────────────────────────────────────────────────────────────
   - name: node_agent_network
     rules:
@@ -192,6 +224,17 @@ groups:
         annotations:
           summary: "[{{ $labels.kive_job }}] high outbound network bandwidth on {{ $labels.instance }}"
           description: "interface {{ $labels.interface }} transmitting {{ $value | humanize }}B/s (instance {{ $labels.instance }})"
+          runbook: network_errors
+
+      - alert: [[job_name]] high inbound network bandwidth
+        expr: rate(node_net_received_bytes_total[5m]) > 100e6
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] high inbound network bandwidth on {{ $labels.instance }}"
+          description: "interface {{ $labels.interface }} receiving {{ $value | humanize }}B/s (instance {{ $labels.instance }})"
           runbook: network_errors
 
       - alert: [[job_name]] tcp connection failures

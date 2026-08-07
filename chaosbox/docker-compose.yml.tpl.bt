@@ -1,0 +1,29 @@
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
+{{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
+services:
+  [[job_name]]:
+    image: "{{ $imageRegistry }}/chaosbox:latest"
+    pull_policy: always
+    container_name: [[bucket_id]]-[[job_name]]
+    ports:
+      - "{{ get "kive/bucket" "[[job_name]]_port_http" }}:{{ get "kive/bucket" "[[job_name]]_port_http" }}"
+    volumes:
+      - "./config.json:/config.json:Z"
+      - "./file.txt:/tmp/file.txt:Z"
+      - "./data:/data:Z"
+      - "./logs:/logs:Z"
+    command:
+      - -config=/config.json
+      - -file=/tmp/file.txt
+      - -data=/data
+      - -logs=/logs
+    restart: unless-stopped
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    labels:
+      kive.bucket: "{{ .BucketID }}"
+      kive.job: "{{ .Job }}"
+      kive.allocation: "{{ .AllocationID }}"

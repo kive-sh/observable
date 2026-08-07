@@ -3,9 +3,6 @@
 
 from __future__ import annotations
 
-import os
-import ssl
-
 import kive
 
 
@@ -39,28 +36,6 @@ def admin_username() -> str:
 
 def admin_password() -> str | None:
     return get_job_secret("admin_password")
-
-
-def cert_paths() -> tuple[str, str, str]:
-    """Return paths under kive's hook-working-directory ./certs folder."""
-    cert_dir = os.path.abspath("certs")
-    return (
-        os.path.join(cert_dir, "server.crt"),
-        os.path.join(cert_dir, "server.key"),
-        os.path.join(cert_dir, "ca-trust.crt"),
-    )
-
-
-def ssl_context() -> ssl.SSLContext:
-    """Verify the kive CA while allowing the job-name certificate on an IP URL."""
-    _, _, ca = cert_paths()
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    if hasattr(ssl, "TLSVersion"):
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_REQUIRED
-    context.load_verify_locations(ca)
-    return context
 
 
 def https_port() -> int:
