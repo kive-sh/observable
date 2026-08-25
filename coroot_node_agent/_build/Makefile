@@ -1,10 +1,10 @@
 .DEFAULT_GOAL := build
 
 IMAGE_REGISTRY ?= 192.168.1.195:40000/kive
-IMAGE_VERSION ?= 1.34.2-golden1
+IMAGE_VERSION ?= 1.34.2-golden2
 PLATFORMS ?= linux/amd64
-COROOT_SOURCE_IMAGE ?= ghcr.io/coroot/coroot-node-agent:1.34.2@sha256:fae4a0a9d35a9d9ed9cbb0d313abc25a60f2673907c4d047357140df93fc20b7
 BASE_IMAGE ?=
+COROOT_VERSION ?= v1.34.2
 
 .PHONY: check-base print build ci push
 
@@ -19,7 +19,7 @@ print: check-base
 	IMAGE_REGISTRY="$(IMAGE_REGISTRY)" \
 	IMAGE_VERSION="$(IMAGE_VERSION)" \
 	PLATFORMS="$(PLATFORMS)" \
-	COROOT_SOURCE_IMAGE="$(COROOT_SOURCE_IMAGE)" \
+	COROOT_VERSION="$(COROOT_VERSION)" \
 	docker buildx bake coroot_node_agent --print
 
 build: check-base
@@ -27,7 +27,7 @@ build: check-base
 	IMAGE_REGISTRY="$(IMAGE_REGISTRY)" \
 	IMAGE_VERSION="$(IMAGE_VERSION)" \
 	PLATFORMS="$(PLATFORMS)" \
-	COROOT_SOURCE_IMAGE="$(COROOT_SOURCE_IMAGE)" \
+	COROOT_VERSION="$(COROOT_VERSION)" \
 	docker buildx bake coroot_node_agent --load
 
 # Multi-arch bake without --load/--push (CI PR validation).
@@ -36,7 +36,7 @@ ci: check-base
 	IMAGE_REGISTRY="$(IMAGE_REGISTRY)" \
 	IMAGE_VERSION="$(IMAGE_VERSION)" \
 	PLATFORMS="$(PLATFORMS)" \
-	COROOT_SOURCE_IMAGE="$(COROOT_SOURCE_IMAGE)" \
+	COROOT_VERSION="$(COROOT_VERSION)" \
 	docker buildx bake coroot_node_agent --set "*.output=type=cacheonly"
 
 push: check-base
@@ -44,5 +44,5 @@ push: check-base
 	IMAGE_REGISTRY="$(IMAGE_REGISTRY)" \
 	IMAGE_VERSION="$(IMAGE_VERSION)" \
 	PLATFORMS="$(PLATFORMS)" \
-	COROOT_SOURCE_IMAGE="$(COROOT_SOURCE_IMAGE)" \
+	COROOT_VERSION="$(COROOT_VERSION)" \
 	docker buildx bake coroot_node_agent --push

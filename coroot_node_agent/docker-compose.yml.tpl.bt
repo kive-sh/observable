@@ -10,7 +10,7 @@
 
 services:
   [[job_name]]:
-    image: "{{ $imageRegistry }}/coroot_node_agent:1.34.2-golden1"
+    image: "{{ $imageRegistry }}/coroot_node_agent:1.34.2-golden2"
     pull_policy: always
     container_name: [[bucket_id]]-[[job_name]]
     hostname: "{{ .WorkerIP }}"

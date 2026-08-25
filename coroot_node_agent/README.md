@@ -6,14 +6,14 @@ including dedicated Postgres, ZooKeeper, and Vault hosts.
 
 **Version:** 1.1.0
 
-Image: `<image_registry>/coroot_node_agent:1.34.2-golden1`. `latest` is
+Image: `<image_registry>/coroot_node_agent:1.34.2-golden2`. `latest` is
 published as a convenience alias but is not used for deployment. Images are
 published by the zi3a7k image_factory bucket and also to GHCR on pushes to
 `main` / `v*` tags. Set `image_registry` in `workspace/bucket.conf` (this
 workspace uses `192.168.1.195:40000/kive`).
 
 ```bash
-docker pull ghcr.io/kive-sh/coroot_node_agent:1.34.2-golden1
+docker pull ghcr.io/kive-sh/coroot_node_agent:1.34.2-golden2
 ```
 
 ## Use as a template

@@ -10,12 +10,12 @@ variable "BASE_IMAGE" {
   description = "Required UBI-compatible organizational golden image"
 }
 
-variable "COROOT_SOURCE_IMAGE" {
-  default = "ghcr.io/coroot/coroot-node-agent:1.34.2@sha256:fae4a0a9d35a9d9ed9cbb0d313abc25a60f2673907c4d047357140df93fc20b7"
+variable "COROOT_VERSION" {
+  default = "v1.34.2"
 }
 
 variable "IMAGE_VERSION" {
-  default = "1.34.2-golden1"
+  default = "1.34.2-golden2"
 }
 
 group "default" {
@@ -26,8 +26,9 @@ target "coroot_node_agent" {
   context    = "."
   dockerfile = "Containerfile"
   args = {
-    BASE_IMAGE          = BASE_IMAGE
-    COROOT_SOURCE_IMAGE = COROOT_SOURCE_IMAGE
+    BASE_IMAGE     = BASE_IMAGE
+    COROOT_VERSION = COROOT_VERSION
+    VERSION        = IMAGE_VERSION
   }
   tags = [
     "${IMAGE_REGISTRY}/coroot_node_agent:${IMAGE_VERSION}",
