@@ -5,7 +5,7 @@ Receives OTLP logs/traces from agents (e.g. `coroot_node_agent`) and writes
 them into local ClickHouse tables. It does **not** ingest application metrics
 (Prometheus scrapes collector self-metrics and ClickHouse `/metrics` separately).
 
-**Version:** 2.5.0 (collector `0.157.0-golden1`, ClickHouse `26.5`)
+**Version:** 2.7.0 (collector `0.157.0-golden1`, ClickHouse `26.5`)
 
 Image: `<image_registry>/otel_collector:0.157.0-golden1`. `latest` is
 published as a convenience alias but is not used for deployment. Images are
@@ -112,16 +112,16 @@ kive deploy --jobs otel_collector
 | `otel_collector_port_metrics` | Collector self-metrics |
 | `otel_collector_port_health` | Health extension |
 | `otel_collector_port_clickhouse_https` | Sidecar HTTPS (otel exporter + `/ping`) |
-| `otel_collector_port_clickhouse_metrics` | Sidecar Prometheus `/metrics` (HTTP) |
+| `otel_collector_port_clickhouse_metrics` | Sidecar Prometheus `/metrics` (HTTP, worker IP) |
 
-ClickHouse is **HTTPS-only** for the query/API interface: HTTP, native TCP,
-secure TCP, and interserver ports are disabled (single-instance sidecar). The
-Prometheus metrics listener stays on its own HTTP port for scraping.
+ClickHouse listeners use **composable protocols** (CH 26.5): HTTPS on
+`0.0.0.0` for query/insert; Prometheus metrics on `0.0.0.0` (scraped via
+`kive:port/*` from the co-located Prometheus container). Legacy
+HTTP, native TCP, MySQL, PostgreSQL, gRPC, interserver, and keeper ports are
+disabled.
 
 Prometheus scrapes both targets via `_prometheus/scrape.yaml.tpl`
-(`otel_collector` + `otel_collector_clickhouse`). Redeploy Prometheus after
-changing scrape config **or alert rules** so `{{ scrapeConfigs }}` /
-`{{ ruleFiles }}` regenerate.
+(`otel_collector` + `otel_collector_clickhouse`; both use `kive:port/*`).
 
 ### Alerts and runbooks
 
@@ -133,7 +133,7 @@ into the Prometheus server via `{{ ruleFiles }}`. Runbooks are under
 |-------|--------|
 | Availability | Collector `up`, ClickHouse sidecar `up` |
 | Pipeline | Exporter send/enqueue failures, queue fullness, receiver refused, memory_limiter drops |
-| ClickHouse | Readonly, disk free %, too many parts, query errors |
+| ClickHouse | Readonly, disk free %, too many parts, query errors, memory high |
 
 ```bash
 kive build
@@ -149,7 +149,38 @@ kive deploy --jobs prometheus
 - TLS: kive-issued `./certs/server.crt`, `server.key`, `ca-trust.crt` (manifest
   `certs { server }`)
 - Exporter: HTTPS to ClickHouse on the worker IP with `ca_file` verification
-- Metrics: built-in Prometheus endpoint on `*_port_clickhouse_metrics` (HTTP)
+- Metrics: built-in Prometheus endpoint on `*_port_clickhouse_metrics` (worker IP)
+
+#### Security
+
+| Control | Policy |
+|---------|--------|
+| Protocols | HTTPS query/insert on `0.0.0.0`; metrics on `0.0.0.0` (RFC1918 scrape only) |
+| Disabled ports | HTTP, TCP, MySQL, PostgreSQL, gRPC, interserver, keeper |
+| TLS | TLS 1.2+ only; `RejectCertificateHandler` on invalid client certs |
+| User ACL | `default` user limited to RFC1918 + loopback |
+| Access management | `CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=0` (no SQL user admin) |
+| Server | Empty `remote_url_allow_hosts`; secrets hidden in query output |
+| Concurrency | `max_concurrent_queries=20`, `max_concurrent_insert_queries=8` |
+| Container | `no-new-privileges:true` |
+
+#### Memory / OOM policy
+
+ClickHouse runs in its own container with a hard cgroup limit (`$chMem`, job
+reservation minus the collector share). Internal caps sit **below** that limit so
+queries and merges fail with `MEMORY_LIMIT_EXCEEDED` instead of `OOMKilled`:
+
+| Layer | Policy |
+|-------|--------|
+| Container | `mem_limit` = `$chMem`; `oom_score_adj=400` (deprioritized vs co-located services) |
+| Server | `max_server_memory_usage` = 80% of `$chMem`; ratio `0.85` |
+| Caches | `mark_cache` = 1/16 of server cap; `uncompressed_cache` disabled |
+| Queries | Per-query cap 30%, user cap 50%, external sort/group-by spill at 1/8 server cap |
+| Inserts | Server-side `async_insert` with bounded buffer (complements exporter async path) |
+
+Collector container uses `oom_score_adj=300`. Raise `[otel_collector] memory` in
+`bucket.jobs.conf` if memory-high alerts or sustained `MEMORY_LIMIT_EXCEEDED`
+appear under normal ingest + Observe query load.
 
 ```bash
 PASS=$(kive cat kv get --reveal secrets/job/otel_collector clickhouse_password | awk '/^value:/{print $2}')
@@ -164,4 +195,3 @@ curl -s --cacert ./certs/ca-trust.crt \
 | Hook | When | Description |
 |------|------|-------------|
 | `hook_ensure_secrets` | post_build | ClickHouse password |
-| `hook_service` | cli | Marker |

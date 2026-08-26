@@ -1,4 +1,4 @@
-version("2.5.0")
+version("2.7.3")
 description("OpenTelemetry Collector with ClickHouse sidecar (error logs + traces)")
 selectors("[[job_name]]")
 max_concurrent_restarts(1)
@@ -35,7 +35,4 @@ certs {
 };
 hook hook_ensure_secrets {
   executed_on("post_build")
-}
-hook hook_service {
-  executed_on("cli")
 }

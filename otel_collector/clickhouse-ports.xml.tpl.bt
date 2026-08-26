@@ -7,5 +7,6 @@
     <interserver_http_port remove="1"/>
     <interserver_https_port remove="1"/>
     <https_port remove="1"/>
-    <https_port>{{ get "kive/bucket" "[[job_name]]_port_clickhouse_https" }}</https_port>
+    <grpc_port remove="1"/>
+    <keeper_server remove="1"/>
 </clickhouse>

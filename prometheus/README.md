@@ -2,7 +2,7 @@
 
 Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, evaluates alert rules, and accepts remote write over an authenticated HTTPS endpoint.
 
-**Version:** 1.2.0
+**Version:** 1.2.2
 
 Image: `<image_registry>/prometheus:2.55.1-golden1` (compose overrides to
 `user: root` for bind-mount writes). `latest` is published as a convenience
@@ -41,7 +41,7 @@ the same change.
 | **ulimits** | Avoid FD / process exhaustion under scrape fanout | nofile/nproc 65536 |
 | **restart / grace** | Survive host restarts; clean stop | `restart: always`, `stop_grace_period: 30s` |
 | **Health** | Authenticated HTTPS `/-/healthy` | `hook_health_check` via `kive.http_request` (bucket CA + basic auth) |
-| **Self-monitor** | Alerts + health dashboard | `_prometheus/` |
+| **Self-monitor** | Alerts | `_prometheus/alerts` |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden1` |
 | **Host OS** | Prometheus-only FD ceilings + THP off | `tune-host.sh` on `make start`/`restart` |
 

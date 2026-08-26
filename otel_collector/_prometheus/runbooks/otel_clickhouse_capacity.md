@@ -9,6 +9,8 @@
 - `otel_collector clickhouse too many parts` —
   `MaxPartCountForPartition > 300` for 15m (merge backlog)
 - `otel_collector clickhouse query errors` — sustained `FailedQuery` rate
+- `otel_collector clickhouse memory high` — `MemoryTracking` above 85% of
+  cgroup limit for 5m (OOM risk before internal caps)
 
 This sidecar holds all error logs and traces for the bucket
 (`./data/clickhouse`). Disk exhaustion cascades into readonly mode and
@@ -57,6 +59,40 @@ curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS
 "
 ```
 
+### Memory pressure
+
+```bash
+curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
+  SELECT name, value
+  FROM system.settings
+  WHERE name LIKE 'max_%memory%'
+  ORDER BY name
+"
+
+curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
+  SELECT metric, value FROM system.metrics
+  WHERE metric IN ('MemoryTracking', 'Merge', 'MergesMutationsMemoryTracking')
+  UNION ALL
+  SELECT metric, value FROM system.asynchronous_metrics
+  WHERE metric IN ('CGroupMemoryTotal', 'MemoryResident')
+"
+
+curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
+  SELECT event_time, exception_code, exception, query
+  FROM system.query_log
+  WHERE exception_code = 241
+    AND event_time > now() - INTERVAL 15 MINUTE
+  ORDER BY event_time DESC
+  LIMIT 20
+"
+```
+
+```bash
+CID=$(sudo docker ps --format '{{.ID}} {{.Names}}' | awk '/otel_collector-clickhouse/ {print $1; exit}')
+sudo docker inspect "$CID" \
+  --format 'state={{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} memory={{.HostConfig.Memory}}'
+```
+
 ## Common causes
 
 - Host disk filling under `./data/clickhouse` (no TTL or TTL too long)
@@ -64,6 +100,8 @@ curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS
 - Merges falling behind (`MaxPartCountForPartition` climbing)
 - Bad queries / auth failures showing up as `FailedQuery`
 - ClickHouse entered readonly after disk pressure
+- Heavy concurrent SELECTs or merge backlog pushing `MemoryTracking` toward cgroup limit
+- `MEMORY_LIMIT_EXCEEDED` (exception code 241) from per-query caps — expected under load; widen reservation if sustained
 
 ## Remediation
 
@@ -77,4 +115,8 @@ curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS
 4. If readonly: free disk first, then restart
    `kive deploy --jobs otel_collector`.
 5. Investigate `system.query_log` exceptions for query-error alerts.
-6. Confirm collector export failure rates clear after ClickHouse recovers.
+6. For memory-high / OOMKilled: check `MemoryTracking` vs `CGroupMemoryTotal`,
+   review concurrent queries and merge depth; shorten TTL, reduce heavy ad-hoc
+   queries, or raise `[otel_collector] memory` in `bucket.jobs.conf` and redeploy.
+   Do not disable logging ingest to recover.
+7. Confirm collector export failure rates clear after ClickHouse recovers.

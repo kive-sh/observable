@@ -1,6 +1,6 @@
 # coroot_node_agent
 
-Coroot node agent — eBPF host/container telemetry and always-on OTLP export to
+Coroot node agent — eBPF host/container telemetry with optional OTLP export to
 `otel_collector`. It runs on every kive worker via the `worker` selector,
 including dedicated Postgres, ZooKeeper, and Vault hosts.
 
@@ -87,8 +87,10 @@ Redeploy Prometheus after changing `_prometheus/alerts` or scrape templates so
 
 ## OTLP
 
-Compose always adds `--logs-endpoint` / `--traces-endpoint` to the first
-`otel_collector` worker (`otel_collector` is always deployed).
+When `otel_collector` appears in `kive/bucket` `active_jobs`, Compose adds
+`--logs-endpoint` / `--traces-endpoint` pointing at the first
+`otel_collector` worker. Without an active collector, the agent still scrapes
+metrics; OTLP flags are omitted.
 
 The agent is the only log filter before ClickHouse: it monitors containers
 whose Docker name matches this bucket

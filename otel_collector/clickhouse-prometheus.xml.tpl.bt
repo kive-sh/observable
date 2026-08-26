@@ -1,7 +1,6 @@
 <clickhouse>
     <prometheus>
         <endpoint>/metrics</endpoint>
-        <port>{{ get "kive/bucket" "[[job_name]]_port_clickhouse_metrics" }}</port>
         <metrics>true</metrics>
         <events>true</events>
         <asynchronous_metrics>true</asynchronous_metrics>

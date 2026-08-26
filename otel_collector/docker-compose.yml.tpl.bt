@@ -20,18 +20,25 @@ services:
     mem_limit: {{ $chMem }}m
     mem_reservation: {{ max 512 (div $chMem 2) }}m
     cpus: {{ $cores }}
+    oom_score_adj: 400
+    security_opt:
+      - no-new-privileges:true
     environment:
       CLICKHOUSE_USER: default
       CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
       CLICKHOUSE_DB: {{ trim (get $cfg "clickhouse_database") }}
-      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 0
     volumes:
       - ./data/clickhouse:/var/lib/clickhouse:z
       - ./certs:/etc/clickhouse-server/certs:ro,z
       - ./clickhouse-ports.xml:/etc/clickhouse-server/config.d/ports.xml:ro,z
       - ./clickhouse-listen.xml:/etc/clickhouse-server/config.d/listen.xml:ro,z
+      - ./clickhouse-protocols.xml:/etc/clickhouse-server/config.d/protocols.xml:ro,z
+      - ./clickhouse-security.xml:/etc/clickhouse-server/config.d/security.xml:ro,z
       - ./clickhouse-logger.xml:/etc/clickhouse-server/config.d/logger.xml:ro,z
       - ./clickhouse-memory.xml:/etc/clickhouse-server/config.d/memory.xml:ro,z
+      - ./clickhouse-profiles.xml:/etc/clickhouse-server/users.d/profiles.xml:ro,z
+      - ./clickhouse-users.xml:/etc/clickhouse-server/users.d/users.xml:ro,z
       - ./clickhouse-openssl.xml:/etc/clickhouse-server/config.d/openssl.xml:ro,z
       - ./clickhouse-prometheus.xml:/etc/clickhouse-server/config.d/prometheus.xml:ro,z
     ulimits:
@@ -78,6 +85,7 @@ services:
     mem_limit: {{ $otelMem }}m
     mem_reservation: {{ min $otelMem $minMemMB }}m
     cpus: {{ $cores }}
+    oom_score_adj: 300
     depends_on:
       [[job_name]]_clickhouse:
         condition: service_healthy

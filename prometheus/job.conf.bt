@@ -1,4 +1,4 @@
-version("1.2.0")
+version("1.2.2")
 description("Prometheus metrics server (scrape aggregation, alerts, remote write)")
 selectors("[[job_name]]")
 max_concurrent_restarts(1)

@@ -1,4 +1,14 @@
-{{- $otelHost := trim (index (split (get "kive/worker" "otel_collector_workers") ",") 0) -}}
+{{- /* OTLP export only when otel_collector has an active allocation. */ -}}
+{{- $hasOtel := false -}}
+{{- range split (get "kive/bucket" "active_jobs") "," -}}
+{{- if eq (trim .) "otel_collector" }}{{ $hasOtel = true }}{{ end -}}
+{{- end -}}
+{{- $otelHost := "" -}}
+{{- $otelPort := "" -}}
+{{- if $hasOtel -}}
+{{- $otelHost = trim (index (split (get "kive/worker" "otel_collector_workers") ",") 0) -}}
+{{- $otelPort = get "kive/bucket" "otel_collector_port_http" -}}
+{{- end -}}
 {{- /* Hard budgets from kive reservation. Node agent runs on every worker, so
       preserve fractional CPU instead of rounding 600 MHz up to one full core. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
@@ -47,8 +57,10 @@ services:
       - --log-burst=100
       # Only monitor containers named for this bucket (host /var/log + other buckets skipped).
       - --container-allowlist=^/docker/[[bucket_id]]-
-      - --logs-endpoint=http://{{ $otelHost }}:{{ get "kive/bucket" "otel_collector_port_http" }}/v1/logs
-      - --traces-endpoint=http://{{ $otelHost }}:{{ get "kive/bucket" "otel_collector_port_http" }}/v1/traces
+{{- if and $otelHost $otelPort }}
+      - --logs-endpoint=http://{{ $otelHost }}:{{ $otelPort }}/v1/logs
+      - --traces-endpoint=http://{{ $otelHost }}:{{ $otelPort }}/v1/traces
+{{- end }}
     logging:
       driver: local
       options:

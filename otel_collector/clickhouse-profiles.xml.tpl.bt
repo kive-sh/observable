@@ -1,0 +1,22 @@
+{{- /* Query + insert profile limits derived from ClickHouse server cap. */ -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $cores := max 1 (div $cpuMHz 2400) -}}
+{{- $otelMem := min 512 (max 256 (div $memMB 4)) -}}
+{{- $chMem := max 512 (sub $memMB $otelMem) -}}
+{{- $serverCapBytes := mul (div (mul $chMem 80) 100) 1048576 -}}
+<clickhouse>
+    <profiles>
+        <default>
+            <max_memory_usage>{{ div (mul $serverCapBytes 30) 100 }}</max_memory_usage>
+            <max_memory_usage_for_user>{{ div (mul $serverCapBytes 50) 100 }}</max_memory_usage_for_user>
+            <max_bytes_before_external_group_by>{{ div $serverCapBytes 8 }}</max_bytes_before_external_group_by>
+            <max_bytes_before_external_sort>{{ div $serverCapBytes 8 }}</max_bytes_before_external_sort>
+            <max_threads>{{ min $cores 4 }}</max_threads>
+            <max_execution_time>300</max_execution_time>
+            <async_insert>1</async_insert>
+            <async_insert_max_data_size>{{ min 10485760 (div $serverCapBytes 32) }}</async_insert_max_data_size>
+            <async_insert_busy_timeout_ms>200</async_insert_busy_timeout_ms>
+        </default>
+    </profiles>
+</clickhouse>

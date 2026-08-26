@@ -43,7 +43,8 @@ Metrics port (plain HTTP scrape endpoint):
 
 ```bash
 CH_METRICS=$(kive cat kv get kive/bucket otel_collector_port_clickhouse_metrics | awk '/^value:/{print $2}')
-curl -sS "http://127.0.0.1:${CH_METRICS}/metrics" | head
+IP=$(hostname -I | awk '{print $1}')
+curl -sS "http://${IP}:${CH_METRICS}/metrics" | head
 ```
 
 ## Common causes

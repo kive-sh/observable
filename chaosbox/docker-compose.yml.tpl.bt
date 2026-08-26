@@ -1,5 +1,6 @@
 {{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
 {{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
+{{- $httpPort := get "kive/bucket" "[[job_name]]_port_http" -}}
 services:
   [[job_name]]:
     image: "{{ $imageRegistry }}/chaosbox:latest"
@@ -17,7 +18,14 @@ services:
       - -file=/tmp/file.txt
       - -data=/data
       - -logs=/logs
+      - -startup-delay=10
     restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:{{ $httpPort }}/ | grep -q '\"status\":\"ok\"'"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+      start_period: 15s
     logging:
       # json-file so coroot_node_agent can tail stdout (local driver is not supported).
       driver: json-file

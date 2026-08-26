@@ -212,3 +212,18 @@ groups:
           summary: "[{{ $labels.kive_job }}] ClickHouse query failures on {{ $labels.instance }}"
           description: "FailedQuery rate is {{ $value | printf \"%.2f\" }}/s on {{ $labels.instance }}"
           runbook: otel_clickhouse_capacity
+
+      - alert: [[job_name]] clickhouse memory high
+        expr: |
+          (
+            ClickHouseMetrics_MemoryTracking{kive_job="[[job_name]]_clickhouse"}
+            / ClickHouseAsyncMetrics_CGroupMemoryTotal{kive_job="[[job_name]]_clickhouse"}
+          ) > 0.85
+        for: 5m
+        labels:
+          kive_job: [[job_name]]_clickhouse
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] ClickHouse memory above 85% of cgroup on {{ $labels.instance }}"
+          description: "MemoryTracking is {{ $value | humanizePercentage }} of cgroup limit on {{ $labels.instance }} — risk of OOM kill before internal limits"
+          runbook: otel_clickhouse_capacity

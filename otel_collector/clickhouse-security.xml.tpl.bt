@@ -1,0 +1,7 @@
+<clickhouse>
+    <remote_url_allow_hosts>
+    </remote_url_allow_hosts>
+    <display_secrets_in_show_and_select>0</display_secrets_in_show_and_select>
+    <max_concurrent_queries>20</max_concurrent_queries>
+    <max_concurrent_insert_queries>8</max_concurrent_insert_queries>
+</clickhouse>
