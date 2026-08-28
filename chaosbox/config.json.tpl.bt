@@ -1,9 +1,0 @@
-{
-  "version": "1.0.2",
-  "listen": "0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_http" }}",
-  "peers": [
-{{- $port := get "kive/bucket" "[[job_name]]_port_http" }}
-{{- range $i, $ip := split (getJobWorkerOptional "peer_workers") "," }}{{ if $ip }}{{ if $i }},{{ end }}
-    "{{ $ip }}:{{ $port }}"{{ end }}{{ end }}
-  ]
-}

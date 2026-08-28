@@ -1,4 +1,0 @@
-Host : {{ .WorkerIP }}
-WorkerID: {{ .WorkerID }}
-
-{{ getOptional "kive/bucket" "prometheus_port_http" }}
