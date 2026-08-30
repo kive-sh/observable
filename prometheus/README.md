@@ -2,7 +2,7 @@
 
 Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, evaluates alert rules, and accepts remote write over an authenticated HTTPS endpoint.
 
-**Version:** 1.2.2
+**Version:** 1.2.6
 
 Image: `<image_registry>/prometheus:2.55.1-golden1` (compose overrides to
 `user: root` for bind-mount writes). `latest` is published as a convenience
@@ -33,21 +33,32 @@ the same change.
 | Area | What | Source / formula |
 |------|------|------------------|
 | **Memory budget** | Cgroup hard/soft from kive reservation `$M` | `[prometheus] memory` in `bucket.jobs.conf` → KV `memory` (MB) |
-| **CPU budget** | Compose `cpus` + `GOMAXPROCS` | `[prometheus] cpu` → KV `cpu` (MHz) → `max(1, ⌊mhz/2400⌋)` |
+| **CPU** | Uncapped in the container | No `cpu_quota` / `cpu_period`; no `GOMAXPROCS`. Kive `cpu` is scheduler accounting only |
 | **mem_limit** | Hard cgroup ceil | `$M` (= KV `memory`) |
+| **memswap_limit** | Equal to `mem_limit` (no swap) | same `$M` — forces GC instead of swapping past GOMEMLIMIT |
 | **mem_reservation** | Soft reserve | `min_memory_mb` |
-| **cpus** | Compose CPU pin | `max(1, ⌊cpu_mhz/2400⌋)` |
-| **GOMAXPROCS** | Match Go runtime to pinned cores | same cores formula |
+| **GOMEMLIMIT** | Go soft heap **90%** of `$M` | `max(512, ⌊$M×90/100⌋)` MiB — heap-dominated TSDB; ~10% left for mmap/page cache |
+| **OOM priority** | `oom_score_adj=200` | Reclaim Prometheus before co-located data services under host OOM |
+| **Query caps** | Concurrency, samples, timeout | `16` concurrent (queues, does not abort); `max(2e6, $M×5000)` samples; `1m` timeout |
+| **Rule evals** | Share the query engine | `--rules.max-concurrent-evals=2` so rules cannot fill every slot |
+| **Remote read** | Sample + concurrency caps | same sample cap; 2 concurrent reads |
+| **Scrape caps** | Global `sample_limit` / `body_size_limit` | 50000 samples, 20MB body — fail the target, not the server |
+| **TSDB retention** | Time + size | `15d` and `max(2048, $M×4)` MB |
+| **Shutdown snapshot** | `memory-snapshot-on-shutdown` | Avoid WAL-replay heap spike on restart |
 | **ulimits** | Avoid FD / process exhaustion under scrape fanout | nofile/nproc 65536 |
-| **restart / grace** | Survive host restarts; clean stop | `restart: always`, `stop_grace_period: 30s` |
+| **web connections** | Cap inbound UI/API/remote-write | `--web.max-connections=128` |
+| **Agent logs** | local driver, 10MB × 3 | Prevent container logs filling worker disks |
+| **restart / grace** | Survive host restarts; clean stop | `restart: unless-stopped`, `stop_grace_period: 30s` |
 | **Health** | Authenticated HTTPS `/-/healthy` | `hook_health_check` via `kive.http_request` (bucket CA + basic auth) |
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden1` |
 | **Host OS** | Prometheus-only FD ceilings + THP off | `tune-host.sh` on `make start`/`restart` |
 
-**Recommended reservation** — both **memory** and **cpu** come from kive
-(`bucket.jobs.conf` → build → `kive/job/prometheus/{memory,cpu}`).
-Do not hardcode limits in compose outside those KV values.
+**Recommended reservation** — **memory** is the hard container budget
+(`bucket.jobs.conf` → build → `kive/job/prometheus/memory`). `cpu` in
+`bucket.jobs.conf` / the job manifest is kive placement only and is **not**
+applied as a Docker CFS quota or `GOMAXPROCS`. Do not hardcode memory
+limits in compose outside that KV value.
 
 ```toml
 [prometheus]
@@ -55,16 +66,30 @@ memory = "2048 mb"
 cpu = "2400 mhz"
 ```
 
-`memory` must sit within manifesto bounds (`512 mb`–`2048 mb`). Raising either
-value requires `kive build && kive deploy --jobs prometheus` so templates
-re-render.
+`memory` must sit within manifest bounds (`1024 mb`–`2048 mb`). The floor is
+**1024 mb**: a 15d TSDB plus head series cannot run in 512 mb. A workspace
+still pinned to `512 mb` fails validation at `kive build` — raise it in the
+same change. Raising memory requires
+`kive build && kive deploy --jobs prometheus` so templates re-render.
+
+`$M=2048` yields `mem_limit` 2048m, `GOMEMLIMIT` 1843MiB, query
+max-concurrency 16, query max-samples 10.24M, and TSDB size 8192MB.
+At the `1024 mb` floor: `GOMEMLIMIT` 921MiB and the same 16 query slots.
+If the container is OOM-killed, confirm `$M` covers the TSDB head plus
+`GOMEMLIMIT` stays below `mem_limit`, then raise the reservation (up to
+2048 MB) and redeploy. Do not raise `--query.max-samples` to paper over
+cardinality — drop unused labels or scrape less instead.
+
+`--storage.tsdb.retention.size` is derived from **memory** (`$M×4`) as a
+proxy for a sane block footprint. It bounds TSDB blocks, not the filesystem:
+confirm the host actually has that much free under `./data/prometheus`.
 
 ## Placement
 
 | Setting | Value |
 |---------|-------|
 | Selectors | `[[job_name]]` |
-| Memory | min `512 mb`, max `2048 mb` |
+| Memory | min `1024 mb`, max `2048 mb` |
 | CPU | min `1200 mhz`, max `4800 mhz` |
 | Port | `<job>_port_http` (legacy key; HTTPS protocol) |
 | `max_concurrent_restarts` | **1** |
@@ -80,12 +105,14 @@ ignores Swarm-only `deploy.resources`):
 
 | Setting | Value |
 |---------|-------|
-| `mem_limit` / deploy limits | `$M` |
+| `mem_limit` / `memswap_limit` / deploy limits | `$M` |
 | `mem_reservation` | `min_memory_mb` |
-| `cpus` | `max(1, ⌊cpu_mhz/2400⌋)` |
-| `GOMAXPROCS` | same cores formula |
+| `GOMEMLIMIT` | 90% of `$M` |
+| `oom_score_adj` | `200` |
+| `cpu_period` / `cpu_quota` | unset (unlimited) |
+| `GOMAXPROCS` | unset (host CPUs) |
 | `ulimits` | nofile/nproc 65536 |
-| `restart` | `always` |
+| `restart` | `unless-stopped` |
 | `stop_grace_period` | 30s |
 
 `make start` / `make restart` validate certificate files and always
@@ -141,8 +168,8 @@ auth; the hook is the authoritative gate.
 | File | Purpose |
 |------|---------|
 | `job.conf.bt` | Ports, hooks, selectors, concurrency |
-| `docker-compose.yml.tpl.bt` | `<image_registry>/prometheus:2.55.1-golden1` + hard resource pins |
-| `prometheus.yml.tpl.bt` | Self-scrape (`kive_job` label) + `{{ scrapeConfigs }}` / `{{ ruleFiles }}` |
+| `docker-compose.yml.tpl.bt` | `<image_registry>/prometheus:2.55.1-golden1` + hard resource pins, GOMEMLIMIT, query/TSDB caps |
+| `prometheus.yml.tpl.bt` | Self-scrape (`kive_job` label) + global scrape caps + `{{ scrapeConfigs }}` / `{{ ruleFiles }}` |
 | `web.config.yml.tpl` | TLS server certificate and basic auth users |
 | `tune-host.sh` | Prometheus-only host FD / THP tuning |
 | `_prometheus/` | Self-alerts (availability, TSDB pressure, WAL/compaction), Observe `health.js` plugin, runbooks |
@@ -157,3 +184,18 @@ regenerate.
 kive build
 kive deploy --jobs prometheus
 ```
+
+After deploy, verify limits:
+
+```bash
+sudo docker inspect "$(sudo docker ps -q --filter name=prometheus-server)" \
+  --format 'memory={{.HostConfig.Memory}} swap={{.HostConfig.MemorySwap}} quota={{.HostConfig.CpuQuota}} period={{.HostConfig.CpuPeriod}} oom={{.HostConfig.OomScoreAdj}}'
+sudo docker inspect "$(sudo docker ps -q --filter name=prometheus-server)" \
+  --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E 'GOMEMLIMIT|GOMAXPROCS'
+```
+
+For the recommended reservation, expect memory `2147483648`, swap equal to
+memory, quota `0` (unlimited CPU), OOM score adjustment `200`, and
+`GOMEMLIMIT=1843MiB`. `GOMAXPROCS` is not set. If `swap` comes back `-1`, the
+host kernel lacks swap accounting and Docker ignored `memswap_limit`; the
+memory limit still applies.

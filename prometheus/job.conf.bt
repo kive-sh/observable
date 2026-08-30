@@ -1,9 +1,9 @@
-version("1.2.2")
+version("1.2.6")
 description("Prometheus metrics server (scrape aggregation, alerts, remote write)")
 selectors("[[job_name]]")
 max_concurrent_restarts(1)
 resources {
-  memory { min("512 mb"); max("2048 mb"); };
+  memory { min("1024 mb"); max("2048 mb"); };
   cpu { min("1200 mhz"); max("4800 mhz"); };
   ports {
     [[job_name]]_port_http { protocol("https"); };

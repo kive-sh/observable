@@ -1,8 +1,19 @@
-{{- /* Hard budget $M = kive job reservation (kive/job/<job>/memory MB). */ -}}
+{{- /* Hard budget $M = kive job reservation (kive/job/<job>/memory MB).
+      Heap-dominated TSDB, so GOMEMLIMIT is 90% ($M less mmap/page-cache
+      headroom) and Go GC runs before the cgroup OOM killer. Query and
+      remote-read caps scale with $M so one PromQL fanout cannot eat the heap.
+      TSDB size cap bounds mmap/disk independently of the 15d time window.
+      CPU is uncapped (no CFS quota, no GOMAXPROCS) so PromQL can use the
+      worker. query.max-concurrency is dashboard-sized (16) so Observe
+      fan-out runs instead of blocking on the engine semaphore for query.timeout.
+      Rule evals share that engine — keep them below API headroom. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
-{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
-{{- $cores := max 1 (div $cpuMHz 2400) -}}
+{{- $goMemMB := max 512 (div (mul $memMB 90) 100) -}}
+{{- $queryConcurrency := 16 -}}
+{{- $ruleEvals := 2 -}}
+{{- $queryMaxSamples := max 2000000 (mul $memMB 5000) -}}
+{{- $retentionSizeMB := max 2048 (mul $memMB 4) -}}
 {{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
 {{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
 services:
@@ -16,8 +27,9 @@ services:
     user: "root"
     # Non-Swarm Compose ignores deploy.resources; pin limits explicitly.
     mem_limit: {{ $memMB }}m
+    memswap_limit: {{ $memMB }}m
     mem_reservation: {{ $minMemMB }}m
-    cpus: {{ $cores }}
+    oom_score_adj: 200
     ulimits:
       nofile:
         soft: 65536
@@ -26,7 +38,7 @@ services:
         soft: 65536
         hard: 65536
     environment:
-      GOMAXPROCS: "{{ $cores }}"
+      GOMEMLIMIT: {{ $goMemMB }}MiB
     ports:
       - "{{ get "kive/bucket" "[[job_name]]_port_http" }}:{{ get "kive/bucket" "[[job_name]]_port_http" }}"
     volumes:
@@ -41,15 +53,28 @@ services:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--web.config.file=/etc/prometheus/web.config.yml'
       - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=15d'
+      - '--storage.tsdb.retention.size={{ $retentionSizeMB }}MB'
       - '--web.enable-remote-write-receiver'
       - '--web.listen-address=0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_http" }}'
+      - '--web.max-connections=128'
+      - '--query.max-concurrency={{ $queryConcurrency }}'
+      - '--query.max-samples={{ $queryMaxSamples }}'
+      - '--query.timeout=1m'
+      - '--rules.max-concurrent-evals={{ $ruleEvals }}'
+      - '--storage.remote.read-sample-limit={{ $queryMaxSamples }}'
+      - '--storage.remote.read-concurrent-limit=2'
+      - '--enable-feature=memory-snapshot-on-shutdown'
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
     deploy:
       resources:
         limits:
-          cpus: "{{ $cores }}"
           memory: {{ $memMB }}m
         reservations:
-          cpus: "{{ $cores }}"
           memory: {{ $minMemMB }}m
     labels:
       kive.bucket: "{{ .BucketID }}"

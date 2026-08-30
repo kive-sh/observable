@@ -1,6 +1,9 @@
 global:
   scrape_interval: 15s
   evaluation_interval: 15s
+  # Bound a runaway target so one scrape cannot inflate the TSDB head / heap.
+  sample_limit: 50000
+  body_size_limit: 20MB
 
 scrape_configs:
   - job_name: [[job_name]]
