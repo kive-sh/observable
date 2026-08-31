@@ -1,9 +1,18 @@
-{{- /* Query + insert profile limits derived from ClickHouse server cap. */ -}}
+{{- /* Query + insert profile limits derived from the ClickHouse server cap.
+      Same split derivation as docker-compose.yml.tpl.bt and
+      clickhouse-memory.xml.tpl.bt (vars.conf clickhouse_{memory,cpu}_pct).
+      max_threads follows ClickHouse's own CPU share, not the whole job. */ -}}
+{{- $cfg := "vars/bucket/job/[[job_name]]" -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
-{{- $cores := max 1 (div $cpuMHz 2400) -}}
-{{- $otelMem := min 512 (max 256 (div $memMB 4)) -}}
+{{- $chMemPct := trim (getOptional $cfg "clickhouse_memory_pct") -}}
+{{- if eq $chMemPct "" -}}{{- $chMemPct = "75" -}}{{- end -}}
+{{- $chCpuPct := trim (getOptional $cfg "clickhouse_cpu_pct") -}}
+{{- if eq $chCpuPct "" -}}{{- $chCpuPct = "75" -}}{{- end -}}
+{{- $otelMem := min 1024 (max 256 (div (mul $memMB (sub 100 (int $chMemPct))) 100)) -}}
 {{- $chMem := max 512 (sub $memMB $otelMem) -}}
+{{- $chMhz := div (mul $cpuMHz (int $chCpuPct)) 100 -}}
+{{- $chThreads := max 1 (min 4 (div $chMhz 2400)) -}}
 {{- $serverCapBytes := mul (div (mul $chMem 80) 100) 1048576 -}}
 <clickhouse>
     <profiles>
@@ -12,7 +21,7 @@
             <max_memory_usage_for_user>{{ div (mul $serverCapBytes 50) 100 }}</max_memory_usage_for_user>
             <max_bytes_before_external_group_by>{{ div $serverCapBytes 8 }}</max_bytes_before_external_group_by>
             <max_bytes_before_external_sort>{{ div $serverCapBytes 8 }}</max_bytes_before_external_sort>
-            <max_threads>{{ min $cores 4 }}</max_threads>
+            <max_threads>{{ $chThreads }}</max_threads>
             <max_execution_time>300</max_execution_time>
             <async_insert>1</async_insert>
             <async_insert_max_data_size>{{ min 10485760 (div $serverCapBytes 32) }}</async_insert_max_data_size>

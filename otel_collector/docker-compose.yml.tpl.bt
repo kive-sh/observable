@@ -1,12 +1,31 @@
-{{- /* Hard budgets from kive reservation (kive/job/<job>/memory MB). */ -}}
+{{- /* Split the job reservation between the collector and the ClickHouse
+      sidecar. clickhouse_{memory,cpu}_pct in vars.conf is the ONLY source of
+      the split; docker-compose, clickhouse-memory, and clickhouse-profiles
+      repeat this same derivation so the cgroup limits and the internal caps
+      can never drift apart. The collector share is clamped first, then
+      ClickHouse takes the remainder, so the two always sum to the full
+      reservation exactly. */ -}}
 {{- $cfg := "vars/bucket/job/[[job_name]]" -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
 {{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
-{{- $cores := max 1 (div $cpuMHz 2400) -}}
-{{- $imageRegistry := trim (get "vars/bucket" "image_registry") -}}
-{{- $otelMem := min 512 (max 256 (div $memMB 4)) -}}
+{{- $chMemPct := trim (getOptional $cfg "clickhouse_memory_pct") -}}
+{{- if eq $chMemPct "" -}}{{- $chMemPct = "75" -}}{{- end -}}
+{{- $chCpuPct := trim (getOptional $cfg "clickhouse_cpu_pct") -}}
+{{- if eq $chCpuPct "" -}}{{- $chCpuPct = "75" -}}{{- end -}}
+{{- $otelMem := min 1024 (max 256 (div (mul $memMB (sub 100 (int $chMemPct))) 100)) -}}
 {{- $chMem := max 512 (sub $memMB $otelMem) -}}
+{{- $chMhz := div (mul $cpuMHz (int $chCpuPct)) 100 -}}
+{{- $otelMhz := sub $cpuMHz $chMhz -}}
+{{- $cpuPeriod := 100000 -}}
+{{- $chQuota := max 10000 (div (mul $chMhz $cpuPeriod) 2400) -}}
+{{- $otelQuota := max 10000 (div (mul $otelMhz $cpuPeriod) 2400) -}}
+{{- /* Collector is a Go pipeline: memory_limiter refuses at 75% and
+      GOMEMLIMIT sits at 80%, both below the container's own cgroup. */ -}}
+{{- $otelGoMemMB := max 192 (div (mul $otelMem 80) 100) -}}
+{{- $otelProcs := max 1 (div $otelMhz 2400) -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
+{{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
 {{- $chHttps := get "kive/bucket" "[[job_name]]_port_clickhouse_https" -}}
 services:
   [[job_name]]_clickhouse:
@@ -18,8 +37,10 @@ services:
     restart: unless-stopped
     stop_grace_period: 60s
     mem_limit: {{ $chMem }}m
+    memswap_limit: {{ $chMem }}m
     mem_reservation: {{ max 512 (div $chMem 2) }}m
-    cpus: {{ $cores }}
+    cpu_period: {{ $cpuPeriod }}
+    cpu_quota: {{ $chQuota }}
     oom_score_adj: 400
     security_opt:
       - no-new-privileges:true
@@ -62,10 +83,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "{{ $cores }}"
           memory: {{ $chMem }}m
         reservations:
-          cpus: "{{ $cores }}"
           memory: {{ max 512 (div $chMem 2) }}m
     labels:
       kive.bucket: "{{ .BucketID }}"
@@ -83,9 +102,14 @@ services:
     stop_grace_period: 20s
     # Non-Swarm Compose ignores deploy.resources; pin limits explicitly.
     mem_limit: {{ $otelMem }}m
+    memswap_limit: {{ $otelMem }}m
     mem_reservation: {{ min $otelMem $minMemMB }}m
-    cpus: {{ $cores }}
+    cpu_period: {{ $cpuPeriod }}
+    cpu_quota: {{ $otelQuota }}
     oom_score_adj: 300
+    environment:
+      GOMAXPROCS: "{{ $otelProcs }}"
+      GOMEMLIMIT: {{ $otelGoMemMB }}MiB
     depends_on:
       [[job_name]]_clickhouse:
         condition: service_healthy
@@ -105,10 +129,8 @@ services:
     deploy:
       resources:
         limits:
-          cpus: "{{ $cores }}"
           memory: {{ $otelMem }}m
         reservations:
-          cpus: "{{ $cores }}"
           memory: {{ min $otelMem $minMemMB }}m
     labels:
       kive.bucket: "{{ .BucketID }}"

@@ -10,13 +10,24 @@
 {{- $otelPort = get "kive/bucket" "otel_collector_port_http" -}}
 {{- end -}}
 {{- /* Hard budgets from kive reservation. Node agent runs on every worker, so
-      preserve fractional CPU instead of rounding 600 MHz up to one full core. */ -}}
+      preserve fractional CPU instead of rounding 1200 MHz up to one full core.
+      eBPF maps and the WAL live outside the Go heap, so GOMEMLIMIT is 70%
+      (not Prometheus' 90%) to leave non-heap headroom under the cgroup. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
+{{- $goMemMB := max 192 (div (mul $memMB 70) 100) -}}
+{{- $spoolMB := max 128 (min 256 (div $memMB 2)) -}}
+{{- /* klog output is rate-limited in-process and over-limit lines are silently
+      discarded. pid:host makes the startup scan log every host PID, so the
+      burst must clear that flood or the real error is lost. Scales with the
+      reservation; disk is bounded by the logging: rotation cap regardless. */ -}}
+{{- $logBurst := max 500 (mul $memMB 4) -}}
+{{- $logPerSecond := max 20 (div $memMB 16) -}}
 {{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
 {{- $cpuPeriod := 100000 -}}
 {{- $cpuQuota := max 10000 (div (mul $cpuMHz $cpuPeriod) 2400) -}}
-{{- $imageRegistry := trim (get "vars/bucket" "image_registry") -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
+{{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
 
 services:
   [[job_name]]:
@@ -27,9 +38,11 @@ services:
     network_mode: host
     restart: unless-stopped
     init: true
-    stop_grace_period: 20s
+    stop_grace_period: 30s
     # Plain Compose ignores deploy.resources. Enforce the reservation directly.
+    # memswap_limit == mem_limit so the agent cannot swap around GOMEMLIMIT.
     mem_limit: {{ $memMB }}m
+    memswap_limit: {{ $memMB }}m
     mem_reservation: {{ $minMemMB }}m
     cpu_period: {{ $cpuPeriod }}
     cpu_quota: {{ $cpuQuota }}
@@ -40,6 +53,7 @@ services:
     pid: "host"
     environment:
       COROOT_LOG_MONITORING: enabled
+      GOMEMLIMIT: {{ $goMemMB }}MiB
     volumes:
       - /sys/kernel/tracing:/sys/kernel/tracing
       - /sys/kernel/debug:/sys/kernel/debug
@@ -50,11 +64,13 @@ services:
       - --listen=0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_metrics" }}
       - --cgroupfs-root=/host/sys/fs/cgroup
       - --wal-dir=/data
-      # Bound per-node disk usage and log ingestion on database/coordination hosts.
-      - --max-spool-size=256MB
+      # Bound per-node disk usage on database/coordination hosts.
+      - --max-spool-size={{ $spoolMB }}MB
       - --scrape-interval=15s
-      - --log-per-second=10
-      - --log-burst=100
+      - --log-per-second={{ $logPerSecond }}
+      - --log-burst={{ $logBurst }}
+      - --log-patterns-per-container=64
+      - --max-label-length=512
       # Only monitor containers named for this bucket (host /var/log + other buckets skipped).
       - --container-allowlist=^/docker/[[bucket_id]]-
 {{- if and $otelHost $otelPort }}

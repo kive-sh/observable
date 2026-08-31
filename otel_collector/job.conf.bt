@@ -1,4 +1,4 @@
-version("2.7.3")
+version("2.8.2")
 description("OpenTelemetry Collector with ClickHouse sidecar (error logs + traces)")
 selectors("[[job_name]]")
 max_concurrent_restarts(1)
@@ -10,6 +10,7 @@ resources {
     [[job_name]]_port_grpc { protocol("tcp"); };
     [[job_name]]_port_http { protocol("http"); };
     [[job_name]]_port_metrics { protocol("http"); };
+    [[job_name]]_port_log_metrics { protocol("http"); };
     [[job_name]]_port_health { protocol("http"); };
     [[job_name]]_port_clickhouse_https { protocol("https"); };
     [[job_name]]_port_clickhouse_metrics { protocol("http"); };

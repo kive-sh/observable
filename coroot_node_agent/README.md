@@ -4,7 +4,7 @@ Coroot node agent — eBPF host/container telemetry with optional OTLP export to
 `otel_collector`. It runs on every kive worker via the `worker` selector,
 including dedicated Postgres, ZooKeeper, and Vault hosts.
 
-**Version:** 1.1.0
+**Version:** 1.1.3
 
 Image: `<image_registry>/coroot_node_agent:1.34.2-golden2`. `latest` is
 published as a convenience alias but is not used for deployment. Images are
@@ -29,9 +29,9 @@ kive job create node_agent --job-template=coroot_node_agent
 | Setting | Value |
 |---------|-------|
 | Selectors | `worker` (all workers) |
-| `max_concurrent_restarts` | 1 (avoid simultaneous visibility gaps / startup bursts) |
-| Memory | min `256 mb`, max `1024 mb` |
-| Recommended reservation | `384 mb`, `600 mhz` (0.25 reference core) |
+| `max_concurrent_restarts` | 3 (bounded visibility gaps while still rolling quickly across every worker) |
+| Memory | min `512 mb`, max `1024 mb` |
+| Recommended reservation | `512 mb`, `1200 mhz` (0.5 reference core) |
 | Port | `<job>_port_metrics` |
 
 Every target host must have the `worker` label. The agent requires Linux kernel
@@ -45,24 +45,37 @@ compete with the workload it observes:
 
 | Control | Value | Why |
 |---------|-------|-----|
-| CPU | CFS quota from reservation | `600 mhz` becomes 25,000/100,000 = **0.25 CPU**, not one rounded-up core |
-| Memory | hard `mem_limit=$M` | Plain Compose ignores Swarm-only `deploy.resources` |
+| CPU | CFS quota from reservation | `1200 mhz` becomes 50,000/100,000 = **0.5 CPU**, not one rounded-up core |
+| Memory | hard `mem_limit=$M`; `memswap_limit=$M`; `GOMEMLIMIT` **70%** of `$M` | Plain Compose ignores Swarm-only `deploy.resources`; no swap; eBPF maps and the WAL sit outside the Go heap, so 70% (not Prometheus' 90%) leaves non-heap headroom |
 | OOM priority | `oom_score_adj=500` | Reclaim the observer before Postgres/ZooKeeper/Vault under host OOM |
-| WAL spool | `256MB` per node | Bounds agent disk use during collector outages |
+| WAL spool | `max(128, min(256, $M/2))` MB per node | Bounds agent disk use during collector outages; scales with the reservation |
 | Collection interval | `15s` | Coroot default; explicit and predictable |
-| Log ingestion | 10/s, burst 100 | Bounds parsing/export pressure from noisy containers |
+| Agent stderr logging | `max(20, $M/16)`/s, burst `max(500, $M×4)`; 64 patterns/container | Rate-limits the agent's own klog output (not log export); burst must exceed host PID count or startup diagnostics are silently dropped |
+| Label length | `--max-label-length=512` | Bound metric label heap from long container/path strings |
 | Container scope | `--container-allowlist=^/docker/<bucket_id>-` | Only this bucket’s prefixed containers; host `/var/log` skipped |
 | Agent logs | local driver, 10MB × 3 | Prevent container logs filling worker disks |
-| Restart | `always`; 20s grace | Recover after host reboot and flush cleanly |
+| Restart | `unless-stopped`; 30s grace | Recover after host reboot and flush WAL cleanly |
+| Scrape caps | `sample_limit: 50000`, `body_size_limit: 20MB` | Bound a runaway target without clipping typical per-container cardinality |
 | Upgrade concurrency | 1 | Preserve cluster-wide visibility during rollout |
 
 Configure the reservation in `workspace/bucket.jobs.conf`:
 
 ```toml
 [coroot_node_agent]
-cpu = "600 mhz"
-memory = "384 mb"
+cpu = "1200 mhz"
+memory = "512 mb"
 ```
+
+`$M=512` yields `mem_limit`/`memswap_limit` 512m, `GOMEMLIMIT` 358MiB, a
+256MB WAL spool, and stderr logging at 32/s with burst 2048. 256 MB is below the manifest min and is not enough for eBPF
+maps, log monitoring, and the head scrape together — the cgroup OOM-kills the
+agent. If the container is OOM-killed, confirm `$M` covers userspace plus
+`GOMEMLIMIT` stays below `mem_limit`, then raise the reservation (up to
+1024 MB, giving `GOMEMLIMIT` 716MiB) and redeploy.
+
+The 70% heap ratio is deliberately lower than Prometheus' 90%: this agent's
+eBPF maps, kernel ring buffers, and WAL are allocated outside the Go heap, so
+`GOMEMLIMIT` alone cannot account for them.
 
 The CPU reference is 2400 MHz. The template uses `cpu_period=100000` and
 `cpu_quota=cpu_mhz×100000/2400`, preserving fractional CPU reservations.
@@ -78,7 +91,7 @@ Postgres/ZooKeeper/Vault own their service-specific host tuning.
 |------|---------|
 | `job.conf.bt` | Ports, health check |
 | `docker-compose.yml.tpl.bt` | Coroot node agent image, host network |
-| `_prometheus/scrape.yaml.tpl` | `kive:job` + `{{ .Job }}_port_metrics` |
+| `_prometheus/scrape.yaml.tpl` | `kive:job` + `{{ .Job }}_port_metrics`; scrape payload caps |
 | `_prometheus/alerts/alerts.yaml.bt` | Availability / CPU / memory / disk (usage, IO, latency) / net (tx+rx) / containers |
 | `_prometheus/dashboards/*.js` | Observe Monitoring plugins (`nodes`, `node_detail`) |
 
@@ -94,10 +107,9 @@ metrics; OTLP flags are omitted.
 
 The agent is the only log filter before ClickHouse: it monitors containers
 whose Docker name matches this bucket
-(`--container-allowlist=^/docker/<bucket_id>-`) and caps export with
-`--log-per-second` / `--log-burst`. Host `/var/log`, journald, and containers
-from other buckets are skipped. `otel_collector` stores whatever OTLP it
-receives. Container names are `<bucket_id>-<job>` (plus service suffixes such
+(`--container-allowlist=^/docker/<bucket_id>-`). Host `/var/log`, journald, and
+containers from other buckets are skipped. `otel_collector` stores whatever OTLP
+it receives. Container names are `<bucket_id>-<job>` (plus service suffixes such
 as `-server` / `-clickhouse`).
 
 The local WAL under `./data` buffers export interruptions up to 256MB. Metrics
@@ -115,8 +127,10 @@ After deploy, verify coverage and limits:
 ```bash
 kive health_check --jobs coroot_node_agent --wait --verbose
 sudo docker inspect "$(sudo docker ps -q --filter name=coroot_node_agent)" \
-  --format 'memory={{.HostConfig.Memory}} quota={{.HostConfig.CpuQuota}} period={{.HostConfig.CpuPeriod}} oom={{.HostConfig.OomScoreAdj}}'
+  --format 'memory={{.HostConfig.Memory}} swap={{.HostConfig.MemorySwap}} quota={{.HostConfig.CpuQuota}} period={{.HostConfig.CpuPeriod}} oom={{.HostConfig.OomScoreAdj}}'
 ```
 
-For the recommended reservation, expect memory `402653184`, quota `25000`,
-period `100000`, and OOM score adjustment `500`.
+For the recommended reservation, expect memory `536870912`, swap equal to
+memory, quota `50000`, period `100000`, and OOM score adjustment `500`. If
+`swap` comes back `-1`, the host kernel lacks swap accounting and Docker
+ignored `memswap_limit`; the memory limit still applies.

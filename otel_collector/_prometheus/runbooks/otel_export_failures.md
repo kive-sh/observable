@@ -58,7 +58,9 @@ curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS
 
 1. Restore ClickHouse health first (`otel_clickhouse_down` /
    `otel_clickhouse_capacity` runbooks).
-2. If memory_limiter is refusing, raise `[otel_collector] memory` and redeploy.
+2. If memory_limiter is refusing, the collector is at 75% of **its own share**
+   (`100 - clickhouse_memory_pct`, default 25% of the job). Raise
+   `[otel_collector] memory` or lower `clickhouse_memory_pct`, then redeploy.
 3. If the queue is full but ClickHouse is healthy, check merge backlog and
    parts; reduce ingest or wait for merges to catch up.
 4. Restart collector only after the sink is healthy:

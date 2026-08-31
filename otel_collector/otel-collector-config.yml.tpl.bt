@@ -14,8 +14,10 @@ receivers:
 processors:
   memory_limiter:
     check_interval: 1s
-    limit_percentage: 80
-    spike_limit_percentage: 25
+    # Refuse below GOMEMLIMIT (80% of the collector's cgroup) so backpressure
+    # reaches the agents before the Go runtime starts fighting for headroom.
+    limit_percentage: 75
+    spike_limit_percentage: 20
   # Copy OTLP peer IP (agent → collector) onto log/span attributes for ClickHouse.
   # Observe Logs maps LogAttributes['client.address'] → source_ip / IP column.
   attributes/client_address:
@@ -42,6 +44,10 @@ processors:
           - set(resource.attributes["kive.bucket"], "[[bucket_id]]") where (resource.attributes["kive.bucket"] == nil or resource.attributes["kive.bucket"] == "") and IsMatch(resource.attributes["container.id"], "^/docker/[[bucket_id]]-")
           - set(resource.attributes["kive.job"], ExtractPatterns(resource.attributes["container.id"], "^/docker/[[bucket_id]]-(?P<job>.+)$")["job"]) where (resource.attributes["kive.job"] == nil or resource.attributes["kive.job"] == "") and IsMatch(resource.attributes["container.id"], "^/docker/[[bucket_id]]-")
           - replace_pattern(resource.attributes["kive.job"], "-(clickhouse|server)$", "") where resource.attributes["kive.job"] != nil
+          # Count connector groups on log attributes; copy after sidecar suffix strip
+          # so Prometheus labels do not collide with scrape kive_job.
+          - set(attributes["source_bucket"], resource.attributes["kive.bucket"]) where resource.attributes["kive.bucket"] != nil and resource.attributes["kive.bucket"] != ""
+          - set(attributes["source_job"], resource.attributes["kive.job"]) where resource.attributes["kive.job"] != nil and resource.attributes["kive.job"] != ""
           - set(severity_number, SEVERITY_NUMBER_ERROR) where IsMatch(body, "(?i)\\[ERROR\\]")
           - set(severity_number, SEVERITY_NUMBER_FATAL) where IsMatch(body, "(?i)\\[(FATAL|CRITICAL)\\]")
           - set(severity_number, SEVERITY_NUMBER_ERROR) where IsMatch(body, "(?i)\"level\"\\s*:\\s*\"error\"")
@@ -57,6 +63,17 @@ processors:
     timeout: 5s
     send_batch_size: 5000
     send_batch_max_size: 10000
+  # Count connector emits delta sums (per-batch counts). Prometheus needs a
+  # running total, and service.name would otherwise become job=/docker/<id>.
+  transform/count_resource:
+    error_mode: ignore
+    metric_statements:
+      - context: resource
+        statements:
+          - delete_matching_keys(attributes, ".*")
+  deltatocumulative:
+    max_stale: 30m
+    max_streams: 10000
 
 exporters:
   clickhouse:
@@ -91,6 +108,26 @@ exporters:
       initial_interval: 5s
       max_interval: 30s
       max_elapsed_time: 300s
+  prometheus:
+    endpoint: 0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_log_metrics" }}
+    namespace: kive
+    without_scope_info: true
+    resource_to_telemetry_conversion:
+      enabled: false
+    metric_expiration: 30m
+
+connectors:
+  count:
+    logs:
+      log_errors:
+        description: Error-level log records per source bucket and kive job
+        conditions:
+          - 'severity_number >= SEVERITY_NUMBER_ERROR'
+        attributes:
+          - key: source_bucket
+            default_value: unknown
+          - key: source_job
+            default_value: unknown
 
 extensions:
   health_check:
@@ -104,11 +141,17 @@ service:
       processors: [memory_limiter, transform/enrich, attributes/client_address, batch]
       exporters:
         - clickhouse
+        - count
     traces:
       receivers: [otlp]
       processors: [memory_limiter, transform/enrich, attributes/client_address, batch]
       exporters:
         - clickhouse
+    metrics/log_errors:
+      receivers: [count]
+      processors: [transform/count_resource, deltatocumulative]
+      exporters:
+        - prometheus
   telemetry:
     metrics:
       level: normal

@@ -45,8 +45,13 @@ curl -sS "http://127.0.0.1:${PORT}/metrics" | head
 ## Remediation
 
 1. Restart the job: `kive deploy --jobs otel_collector`
-2. If OOMKilled, raise `[otel_collector] memory` in `bucket.jobs.conf` (shared
-   with ClickHouse), then rebuild and redeploy.
+2. If OOMKilled, note the collector only gets its **own share** of the job
+   reservation (`100 - clickhouse_memory_pct`, default 25%, clamped 256–1024 MB).
+   Either raise `[otel_collector] memory` in `bucket.jobs.conf` or lower
+   `clickhouse_memory_pct` to shift the split toward the collector, then
+   rebuild and redeploy. A kill here usually means `memory_limiter` (75%) and
+   `GOMEMLIMIT` (80%) were both outrun by a burst — check for refused
+   records first.
 3. Fix port conflicts or free the metrics listener.
 4. Re-run health check and confirm `up{kive_job="otel_collector"} == 1` in
    Prometheus.

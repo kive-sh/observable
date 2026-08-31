@@ -110,13 +110,16 @@ sudo docker inspect "$CID" \
    redeploy so new TTL applies to created tables; for existing tables alter
    TTL manually if needed.
 3. For too many parts: pause heavy ingest if possible, wait for background
-   merges, or raise ClickHouse CPU/memory share via `[otel_collector]`
-   resources.
+   merges, or raise ClickHouse's CPU/memory share — either `[otel_collector]`
+   resources or `clickhouse_cpu_pct` / `clickhouse_memory_pct` (defaults 75).
 4. If readonly: free disk first, then restart
    `kive deploy --jobs otel_collector`.
 5. Investigate `system.query_log` exceptions for query-error alerts.
 6. For memory-high / OOMKilled: check `MemoryTracking` vs `CGroupMemoryTotal`,
    review concurrent queries and merge depth; shorten TTL, reduce heavy ad-hoc
    queries, or raise `[otel_collector] memory` in `bucket.jobs.conf` and redeploy.
-   Do not disable logging ingest to recover.
+   Do not disable logging ingest to recover. Expect the ratio to sit near
+   0.80 under load: `max_server_memory_usage` is 80% of the cgroup and this
+   alert fires at 85%, so a sustained breach means tracking has overshot the
+   internal cap rather than merely reaching it.
 7. Confirm collector export failure rates clear after ClickHouse recovers.

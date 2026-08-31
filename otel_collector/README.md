@@ -3,9 +3,10 @@
 OpenTelemetry Collector with an always-on **in-bucket ClickHouse sidecar**.
 Receives OTLP logs/traces from agents (e.g. `coroot_node_agent`) and writes
 them into local ClickHouse tables. It does **not** ingest application metrics
-(Prometheus scrapes collector self-metrics and ClickHouse `/metrics` separately).
+(Prometheus scrapes collector self-metrics, per-job error counts, and
+ClickHouse `/metrics` separately).
 
-**Version:** 2.7.0 (collector `0.157.0-golden1`, ClickHouse `26.5`)
+**Version:** 2.8.2 (collector `0.157.0-golden1`, ClickHouse `26.5`)
 
 Image: `<image_registry>/otel_collector:0.157.0-golden1`. `latest` is
 published as a convenience alias but is not used for deployment. Images are
@@ -22,6 +23,7 @@ docker pull ghcr.io/kive-sh/otel_collector:0.157.0-golden1
 ```
 coroot_node_agent  --OTLP-->  otel_collector  --logs---->  otel.otel_logs
                                               --traces-->  otel.otel_traces
+                                              --errors-->  kive_log_errors_total (Prometheus)
 ```
 
 Volume/scope filtering is on `coroot_node_agent` (container allowlist +
@@ -31,18 +33,39 @@ log rate limits). The collector accepts all OTLP it receives.
 
 | Signal | Processors | Destination |
 |--------|------------|-------------|
-| **logs** | enrich → client.address → batch | `otel.otel_logs` |
+| **logs** | enrich → client.address → batch | `otel.otel_logs` and count connector |
 | **traces** | enrich → client.address → batch | `otel.otel_traces` |
+| **metrics/log_errors** | drop resource attrs → deltatocumulative | prometheusexporter on `_port_log_metrics` |
 
 `transform/enrich` copies coroot `container.id` / `host.*` onto resource
 attributes (so `ServiceName` and maps fill in), derives `kive.bucket` /
 `kive.job` from `/docker/<bucket>-<service>` container ids (stripping
-`-server` / `-clickhouse` suffixes), and maps `[ERROR]` / `[FATAL]` /
+`-server` / `-clickhouse` suffixes), copies those onto log attributes
+`source_bucket` / `source_job`, and maps `[ERROR]` / `[FATAL]` /
 `[CRITICAL]` body text plus JSON `"level":"error"` onto severity.
 `attributes/client_address` copies the OTLP connection peer into
 `LogAttributes['client.address']` (Observe Logs **IP** column). With host
 networking that is the agent host that opened the OTLP connection, not an
 in-app end-user IP.
+
+The count connector emits a **delta** (errors in that batch). `deltatocumulative`
+turns it into a running `kive_log_errors_total` before scrape; without that,
+the Prometheus exporter would show only the last batch (often `1`). Resource
+attributes are dropped so `service.name` (container id) does not become a `job`
+label. Cardinality is one series per `(source_bucket, source_job)`.
+
+The count connector increments `kive_log_errors_total` for records with
+`severity_number >= ERROR`, labeled by `source_bucket` and `source_job`
+(missing values become `unknown`). Sidecar containers count as the parent
+job after suffix strip. Prometheus scrapes this on a dedicated port because
+collector self-telemetry already owns `_port_metrics`. The counter is
+in-memory and returns to 0 when the collector restarts; the surge alert is
+suppressed for 15 minutes after that so the reset is not treated as a jump.
+
+```promql
+sum by (source_bucket, source_job) (rate(kive_log_errors_total[5m]))
+sum by (source_job) (rate(kive_log_errors_total{source_bucket="mybucket"}[5m]))
+```
 
 ## ClickHouse tables (`create_schema: true`)
 
@@ -94,7 +117,9 @@ job otel_collector {
   memory("3072 mb")
   cpu("1200 mhz")
   clickhouse_database("otel")
-  clickhouse_ttl("")          # e.g. "168h"
+  clickhouse_ttl("")            # e.g. "168h"
+  clickhouse_memory_pct("75")   # ClickHouse share; collector gets the rest
+  clickhouse_cpu_pct("75")
 }
 ```
 
@@ -103,6 +128,47 @@ kive build
 kive deploy --jobs otel_collector
 ```
 
+### Resource split (collector vs ClickHouse)
+
+One kive reservation feeds **two** containers. `clickhouse_memory_pct` and
+`clickhouse_cpu_pct` (defaults `75`, set in `vars.conf`) are the **only**
+source of that split: `docker-compose.yml.tpl.bt`,
+`clickhouse-memory.xml.tpl.bt`, and `clickhouse-profiles.xml.tpl.bt` repeat
+the same derivation, so the cgroup limits and ClickHouse's internal caps
+cannot drift apart. Change the percentages in one place and rebuild.
+
+The collector share is computed and clamped first, then ClickHouse takes the
+remainder, so the two always sum to `$M` exactly:
+
+```text
+otelMem = min(1024, max(256, M × (100 - clickhouse_memory_pct) / 100))
+chMem   = max(512, M - otelMem)
+chMhz   = mhz × clickhouse_cpu_pct / 100
+otelMhz = mhz - chMhz
+quota   = max(10000, mhz_share × 100000 / 2400)      # period 100000
+```
+
+ClickHouse takes the larger share because merges and Observe queries dominate;
+the collector is ingest-only. CPU is a **CFS quota**, so `1200 mhz` is split
+into real fractions rather than rounding each container up to a full core.
+
+| Container | Memory | CPU | Soft cap below the cgroup | `oom_score_adj` |
+|-----------|--------|-----|---------------------------|-----------------|
+| collector | `otelMem` (25%, clamped 256–1024) | quota from `otelMhz` | `memory_limiter` 75% (spike 20) then `GOMEMLIMIT` 80% | 300 |
+| clickhouse | `chMem` (remainder, min 512) | quota from `chMhz` | `max_server_memory_usage` 80% | 400 |
+
+The collector's limiter trips at 75% so backpressure reaches the agents before
+`GOMEMLIMIT` (80%) starts forcing GC.
+
+| Reservation | Collector | ClickHouse |
+|-------------|-----------|------------|
+| `3072 mb` / `1200 mhz` (recommended) | 768m, `GOMEMLIMIT` 614MiB, quota 12500 (0.125 CPU) | 2304m, server cap 1843m, quota 37500 (0.375 CPU) |
+| `1024 mb` / `600 mhz` (job min) | 256m, `GOMEMLIMIT` 204MiB, quota 10000 (floor) | 768m, server cap 614m, quota 18750 |
+| `8192 mb` / `4800 mhz` (job max) | 1024m, `GOMEMLIMIT` 819MiB, quota 50000 | 7168m, server cap 5734m, quota 150000 |
+
+Both containers also set `memswap_limit` equal to `mem_limit` so neither can
+swap around its soft cap.
+
 ### Ports
 
 | Port key | Use |
@@ -110,6 +176,7 @@ kive deploy --jobs otel_collector
 | `otel_collector_port_grpc` | OTLP gRPC |
 | `otel_collector_port_http` | OTLP HTTP (coroot) |
 | `otel_collector_port_metrics` | Collector self-metrics |
+| `otel_collector_port_log_metrics` | Per-job error counters (`kive_log_errors_total`) |
 | `otel_collector_port_health` | Health extension |
 | `otel_collector_port_clickhouse_https` | Sidecar HTTPS (otel exporter + `/ping`) |
 | `otel_collector_port_clickhouse_metrics` | Sidecar Prometheus `/metrics` (HTTP, worker IP) |
@@ -120,8 +187,9 @@ ClickHouse listeners use **composable protocols** (CH 26.5): HTTPS on
 HTTP, native TCP, MySQL, PostgreSQL, gRPC, interserver, and keeper ports are
 disabled.
 
-Prometheus scrapes both targets via `_prometheus/scrape.yaml.tpl`
-(`otel_collector` + `otel_collector_clickhouse`; both use `kive:port/*`).
+Prometheus scrapes three targets via `_prometheus/scrape.yaml.tpl`
+(`otel_collector`, `otel_collector_log_errors`, `otel_collector_clickhouse`;
+all use `kive:port/*`).
 
 ### Alerts and runbooks
 
@@ -133,14 +201,16 @@ into the Prometheus server via `{{ ruleFiles }}`. Runbooks are under
 |-------|--------|
 | Availability | Collector `up`, ClickHouse sidecar `up` |
 | Pipeline | Exporter send/enqueue failures, queue fullness, receiver refused, memory_limiter drops |
+| Log errors | Per-bucket/job error spike (`rate > 0.1/s` for 5m) and surge (last 3m ≥ 50% above the prior 12m, min 10 errors; suppressed for 15m after collector restart) |
 | ClickHouse | Readonly, disk free %, too many parts, query errors, memory high |
 
 ```bash
 kive build
-kive deploy --jobs otel_collector
-# Pick up new rules in the central server:
-kive deploy --jobs prometheus
+kive deploy --jobs otel_collector,prometheus
 ```
+
+A new log-metrics port must be allocated and scrape/rules regenerated, so
+redeploy **both** jobs after this change.
 
 ### Sidecar
 
@@ -166,21 +236,27 @@ kive deploy --jobs prometheus
 
 #### Memory / OOM policy
 
-ClickHouse runs in its own container with a hard cgroup limit (`$chMem`, job
-reservation minus the collector share). Internal caps sit **below** that limit so
+ClickHouse runs in its own container with a hard cgroup limit (`$chMem`, its
+75% share of the job reservation). Internal caps sit **below** that limit so
 queries and merges fail with `MEMORY_LIMIT_EXCEEDED` instead of `OOMKilled`:
 
 | Layer | Policy |
 |-------|--------|
-| Container | `mem_limit` = `$chMem`; `oom_score_adj=400` (deprioritized vs co-located services) |
+| Container | `mem_limit` = `memswap_limit` = `$chMem`; `oom_score_adj=400` (deprioritized vs co-located services) |
 | Server | `max_server_memory_usage` = 80% of `$chMem`; ratio `0.85` |
 | Caches | `mark_cache` = 1/16 of server cap; `uncompressed_cache` disabled |
 | Queries | Per-query cap 30%, user cap 50%, external sort/group-by spill at 1/8 server cap |
+| Threads | `max_threads` = `max(1, min(4, ⌊chMhz/2400⌋))` — ClickHouse's own CPU share, not the whole job |
 | Inserts | Server-side `async_insert` with bounded buffer (complements exporter async path) |
 
-Collector container uses `oom_score_adj=300`. Raise `[otel_collector] memory` in
-`bucket.jobs.conf` if memory-high alerts or sustained `MEMORY_LIMIT_EXCEEDED`
-appear under normal ingest + Observe query load.
+The server cap stays at **80%** deliberately. The `clickhouse memory high`
+alert fires at 85% of the cgroup, so raising the cap to 85% would latch that
+warning permanently while ClickHouse ran normally at its own ceiling. The
+ladder is: 80% server cap, 85% alert, 100% cgroup.
+
+Raise `[otel_collector] memory` in `bucket.jobs.conf` if memory-high alerts or
+sustained `MEMORY_LIMIT_EXCEEDED` appear under normal ingest + Observe query
+load.
 
 ```bash
 PASS=$(kive cat kv get --reveal secrets/job/otel_collector clickhouse_password | awk '/^value:/{print $2}')

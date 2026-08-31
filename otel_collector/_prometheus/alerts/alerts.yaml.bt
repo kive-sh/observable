@@ -147,6 +147,62 @@ groups:
           description: "memory_limiter is refusing spans at {{ $value | printf \"%.2f\" }}/s on {{ $labels.instance }} — raise collector memory or reduce ingest"
           runbook: otel_export_failures
 
+  # ── Per-job error logs (count connector) ─────────────────────────────────────
+  - name: [[job_name]]_log_errors
+    rules:
+      - alert: [[job_name]] job error log spike
+        expr: |
+          sum by (source_bucket, source_job) (
+            rate(kive_log_errors_total{kive_job="[[job_name]]_log_errors"}[5m])
+          ) > 0.1
+        for: 5m
+        labels:
+          kive_job: [[job_name]]_log_errors
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.source_job }}] error log spike in bucket {{ $labels.source_bucket }}"
+          description: "job {{ $labels.source_job }} in bucket {{ $labels.source_bucket }} is logging errors at {{ $value | printf \"%.1f\" }}/s"
+          runbook: otel_log_errors
+
+      - alert: [[job_name]] job error log increase
+        expr: |
+          (
+            sum by (source_bucket, source_job) (
+              rate(kive_log_errors_total{kive_job="[[job_name]]_log_errors"}[3m])
+            )
+            /
+            clamp_min(
+              sum by (source_bucket, source_job) (
+                rate(kive_log_errors_total{kive_job="[[job_name]]_log_errors"}[12m] offset 3m)
+              ),
+              1e-9
+            ) > 1.5
+          )
+          and
+          sum by (source_bucket, source_job) (
+            increase(kive_log_errors_total{kive_job="[[job_name]]_log_errors"}[3m])
+          ) >= 10
+          and
+          sum by (source_bucket, source_job) (
+            resets(kive_log_errors_total{kive_job="[[job_name]]_log_errors"}[15m])
+          ) == 0
+          and on()
+          (
+            max(
+              otelcol_process_uptime{kive_job="[[job_name]]"}
+              or otelcol_process_uptime_seconds{kive_job="[[job_name]]"}
+              or otelcol_process_uptime_seconds_total{kive_job="[[job_name]]"}
+            ) > 900
+          )
+        for: 1m
+        labels:
+          kive_job: [[job_name]]_log_errors
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.source_job }}] error log surge in bucket {{ $labels.source_bucket }}"
+          description: "job {{ $labels.source_job }} in bucket {{ $labels.source_bucket }} is logging errors at {{ $value | printf \"%.1f\" }}× the prior 12 minutes"
+          runbook: otel_log_errors
+
   # ── ClickHouse capacity ──────────────────────────────────────────────────────
   - name: [[job_name]]_clickhouse
     rules:

@@ -61,7 +61,10 @@ curl -sS "http://${IP}:${CH_METRICS}/metrics" | head
 1. Check disk space under `./data/clickhouse` and free space if needed.
 2. Confirm `./certs` exists and `make fix-certs-perms` (or redeploy) can read them.
 3. Restart: `kive deploy --jobs otel_collector`
-4. If OOMKilled, raise shared `[otel_collector] memory` and redeploy.
+4. If OOMKilled, ClickHouse gets `clickhouse_memory_pct` (default 75%) of the
+   job reservation. Raise `[otel_collector] memory`, or raise
+   `clickhouse_memory_pct` to shift the split away from the collector, then
+   redeploy.
 5. Confirm HTTPS `/ping` and HTTP `/metrics` respond, then verify collector
    export failure rates return to zero.
 6. Redeploy Prometheus after scrape template changes so
