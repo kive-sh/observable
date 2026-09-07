@@ -32,7 +32,7 @@ the same change.
 
 | Area | What | Source / formula |
 |------|------|------------------|
-| **Memory budget** | Cgroup hard/soft from kive reservation `$M` | `[prometheus] memory` in `bucket.jobs.conf` → KV `memory` (MB) |
+| **Memory budget** | Cgroup hard/soft from RAM available to Prometheus `$M` | `[prometheus] memory` in `bucket.jobs.conf` → KV `memory` (MB). OS/coroot are already excluded |
 | **CPU** | Uncapped in the container | No `cpu_quota` / `cpu_period`; no `GOMAXPROCS`. Kive `cpu` is scheduler accounting only |
 | **mem_limit** | Hard cgroup ceil | `$M` (= KV `memory`) |
 | **memswap_limit** | Equal to `mem_limit` (no swap) | same `$M` — forces GC instead of swapping past GOMEMLIMIT |
@@ -54,15 +54,17 @@ the same change.
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden1` |
 | **Host OS** | Prometheus-only FD ceilings + THP off | `tune-host.sh` on `make start`/`restart` |
 
-**Recommended reservation** — **memory** is the hard container budget
-(`bucket.jobs.conf` → build → `kive/job/prometheus/memory`). `cpu` in
-`bucket.jobs.conf` / the job manifest is kive placement only and is **not**
-applied as a Docker CFS quota or `GOMAXPROCS`. Do not hardcode memory
-limits in compose outside that KV value.
+**Recommended reservation** — `[prometheus] memory` is the RAM **available to
+Prometheus**, not whole VM RAM (OS/coroot are already excluded). Both
+**memory** and **cpu** come from kive (`bucket.jobs.conf` → build →
+`kive/job/prometheus/{memory,cpu}`). `cpu` is kive placement only and is
+**not** applied as a Docker CFS quota or `GOMAXPROCS`. Do not hardcode
+memory limits in compose outside that KV value. This job does **not**
+subtract a host slice from `$M`.
 
 ```toml
 [prometheus]
-memory = "2048 mb"
+memory = "2048 mb"    # available to Prometheus, not whole VM
 cpu = "2400 mhz"
 ```
 

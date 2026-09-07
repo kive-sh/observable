@@ -52,9 +52,10 @@ mount | grep -E 'debugfs|tracefs|cgroup'
    ```
 
 2. If Docker reports missing host paths, restore the host mount or daemon first.
-3. If OOMKilled is true, inspect current memory usage. The kit floor is
-   **512 mb**; 256 mb cannot run. Raise `[coroot_node_agent] memory` (up to
-   1024 mb) if the agent is consistently hitting its own cgroup limit; it is
+3. If OOMKilled is true, inspect current memory usage. `$M` is RAM available
+   to the agent (OS already excluded). The kit floor is **1024 mb**; 512 mb
+   cannot run. Raise `[coroot_node_agent] memory` (up to 2024 mb) if the agent
+   is consistently hitting its own cgroup limit; it is
    intentionally deprioritized with `oom_score_adj=500`. `GOMEMLIMIT` is 70%
    of `$M` so Go GC should run before the cgroup killer — the remaining 30%
    covers eBPF maps and the WAL, which are not Go heap. A kill while the Go

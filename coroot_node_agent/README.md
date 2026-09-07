@@ -30,8 +30,8 @@ kive job create node_agent --job-template=coroot_node_agent
 |---------|-------|
 | Selectors | `worker` (all workers) |
 | `max_concurrent_restarts` | 3 (bounded visibility gaps while still rolling quickly across every worker) |
-| Memory | min `512 mb`, max `1024 mb` |
-| Recommended reservation | `512 mb`, `1200 mhz` (0.5 reference core) |
+| Memory | min `1024 mb`, max `2024 mb` |
+| Recommended reservation | `1024 mb`, `1200 mhz` (0.5 reference core) |
 | Port | `<job>_port_metrics` |
 
 Every target host must have the `worker` label. The agent requires Linux kernel
@@ -46,7 +46,7 @@ compete with the workload it observes:
 | Control | Value | Why |
 |---------|-------|-----|
 | CPU | CFS quota from reservation | `1200 mhz` becomes 50,000/100,000 = **0.5 CPU**, not one rounded-up core |
-| Memory | hard `mem_limit=$M`; `memswap_limit=$M`; `GOMEMLIMIT` **70%** of `$M` | Plain Compose ignores Swarm-only `deploy.resources`; no swap; eBPF maps and the WAL sit outside the Go heap, so 70% (not Prometheus' 90%) leaves non-heap headroom |
+| Memory | hard `mem_limit=$M`; `memswap_limit=$M`; `GOMEMLIMIT` **70%** of `$M` | `$M` is RAM available to the agent (OS already excluded). Plain Compose ignores Swarm-only `deploy.resources`; no swap; eBPF maps and the WAL sit outside the Go heap, so 70% (not Prometheus' 90%) leaves non-heap headroom |
 | OOM priority | `oom_score_adj=500` | Reclaim the observer before Postgres/ZooKeeper/Vault under host OOM |
 | WAL spool | `max(128, min(256, $M/2))` MB per node | Bounds agent disk use during collector outages; scales with the reservation |
 | Collection interval | `15s` | Coroot default; explicit and predictable |
@@ -58,20 +58,23 @@ compete with the workload it observes:
 | Scrape caps | `sample_limit: 50000`, `body_size_limit: 20MB` | Bound a runaway target without clipping typical per-container cardinality |
 | Upgrade concurrency | 1 | Preserve cluster-wide visibility during rollout |
 
-Configure the reservation in `workspace/bucket.jobs.conf`:
+`[coroot_node_agent] memory` is the RAM **available to the agent**, not whole
+VM RAM. OS is already excluded; this reservation **is** the coroot slice that
+Postgres/ZooKeeper/HAProxy leave out. Do not subtract a host slice from `$M`.
 
 ```toml
 [coroot_node_agent]
 cpu = "1200 mhz"
-memory = "512 mb"
+memory = "1024 mb"    # available to the agent (OS already excluded)
 ```
 
-`$M=512` yields `mem_limit`/`memswap_limit` 512m, `GOMEMLIMIT` 358MiB, a
-256MB WAL spool, and stderr logging at 32/s with burst 2048. 256 MB is below the manifest min and is not enough for eBPF
-maps, log monitoring, and the head scrape together — the cgroup OOM-kills the
-agent. If the container is OOM-killed, confirm `$M` covers userspace plus
-`GOMEMLIMIT` stays below `mem_limit`, then raise the reservation (up to
-1024 MB, giving `GOMEMLIMIT` 716MiB) and redeploy.
+`$M=1024` yields `mem_limit`/`memswap_limit` 1024m, `GOMEMLIMIT` 716MiB, a
+256MB WAL spool, and stderr logging at 64/s with burst 4096. 512 MB is below
+the manifest min (`1024 mb`) and is not enough for eBPF maps, log monitoring,
+and the head scrape together — the cgroup OOM-kills the agent. If the
+container is OOM-killed, confirm `$M` covers userspace plus `GOMEMLIMIT`
+stays below `mem_limit`, then raise the reservation (up to 2024 MB) and
+redeploy.
 
 The 70% heap ratio is deliberately lower than Prometheus' 90%: this agent's
 eBPF maps, kernel ring buffers, and WAL are allocated outside the Go heap, so

@@ -1,12 +1,13 @@
-{{- /* Hard budget $M = kive job reservation (kive/job/<job>/memory MB).
-      Heap-dominated TSDB, so GOMEMLIMIT is 90% ($M less mmap/page-cache
-      headroom) and Go GC runs before the cgroup OOM killer. Query and
-      remote-read caps scale with $M so one PromQL fanout cannot eat the heap.
-      TSDB size cap bounds mmap/disk independently of the 15d time window.
-      CPU is uncapped (no CFS quota, no GOMAXPROCS) so PromQL can use the
-      worker. query.max-concurrency is dashboard-sized (16) so Observe
-      fan-out runs instead of blocking on the engine semaphore for query.timeout.
-      Rule evals share that engine — keep them below API headroom. */ -}}
+{{- /* $M = RAM available to Prometheus (kive/job/<job>/memory MB); OS/coroot
+      already excluded. mem_limit = $M. Heap-dominated TSDB, so GOMEMLIMIT
+      is 90% ($M less mmap/page-cache headroom) and Go GC runs before the
+      cgroup OOM killer. Query and remote-read caps scale with $M so one
+      PromQL fanout cannot eat the heap. TSDB size cap bounds mmap/disk
+      independently of the 15d time window. CPU is uncapped (no CFS quota,
+      no GOMAXPROCS) so PromQL can use the worker. query.max-concurrency is
+      dashboard-sized (16) so Observe fan-out runs instead of blocking on
+      the engine semaphore for query.timeout. Rule evals share that engine
+      — keep them below API headroom. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
 {{- $goMemMB := max 512 (div (mul $memMB 90) 100) -}}

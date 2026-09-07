@@ -1,10 +1,11 @@
-{{- /* Split the job reservation between the collector and the ClickHouse
-      sidecar. clickhouse_{memory,cpu}_pct in vars.conf is the ONLY source of
-      the split; docker-compose, clickhouse-memory, and clickhouse-profiles
-      repeat this same derivation so the cgroup limits and the internal caps
-      can never drift apart. The collector share is clamped first, then
-      ClickHouse takes the remainder, so the two always sum to the full
-      reservation exactly. */ -}}
+{{- /* $M = RAM available to the otel job (kive/job/<job>/memory MB); OS/coroot
+      already excluded. Split $M between the collector and the ClickHouse
+      sidecar (no host slice). clickhouse_{memory,cpu}_pct in vars.conf is the
+      ONLY source of the split; docker-compose, clickhouse-memory, and
+      clickhouse-profiles repeat this same derivation so the cgroup limits and
+      the internal caps can never drift apart. The collector share is clamped
+      first, then ClickHouse takes the remainder, so the two always sum to $M
+      exactly. */ -}}
 {{- $cfg := "vars/bucket/job/[[job_name]]" -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}

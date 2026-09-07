@@ -9,8 +9,10 @@
 {{- $otelHost = trim (index (split (get "kive/worker" "otel_collector_workers") ",") 0) -}}
 {{- $otelPort = get "kive/bucket" "otel_collector_port_http" -}}
 {{- end -}}
-{{- /* Hard budgets from kive reservation. Node agent runs on every worker, so
-      preserve fractional CPU instead of rounding 1200 MHz up to one full core.
+{{- /* $M = RAM available to the agent (kive/job/<job>/memory MB); OS already
+      excluded. This reservation is the coroot slice other jobs leave out.
+      mem_limit = $M. Node agent runs on every worker, so preserve fractional
+      CPU instead of rounding 1200 MHz up to one full core.
       eBPF maps and the WAL live outside the Go heap, so GOMEMLIMIT is 70%
       (not Prometheus' 90%) to leave non-heap headroom under the cgroup. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}

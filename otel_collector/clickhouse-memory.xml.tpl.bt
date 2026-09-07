@@ -1,4 +1,5 @@
-{{- /* Sidecar CH budget. Same derivation as docker-compose.yml.tpl.bt and
+{{- /* Sidecar CH budget from $M (RAM available to the otel job; OS/coroot
+      already excluded). Same derivation as docker-compose.yml.tpl.bt and
       clickhouse-profiles.xml.tpl.bt: clickhouse_{memory,cpu}_pct in vars.conf
       is the only source of the split, so the server cap always tracks the
       cgroup limit. Server cap stays 80% of $chMem — the "clickhouse memory

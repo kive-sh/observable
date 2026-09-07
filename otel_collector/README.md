@@ -96,13 +96,13 @@ LIMIT 20;
 | Setting | Value |
 |---------|-------|
 | Selector | `otel_collector` |
-| Memory (bucket) | `3072 mb` (collector + ClickHouse) |
+| Memory (bucket) | `3072 mb` available to collector + ClickHouse (not whole VM) |
 
 ```text
 worker {
   host("192.168.1.195")
   labels("prometheus", "image_factory", "otel_collector")
-  memory("8192 mb")
+  memory("8192 mb")            # physical box
   cpu("8000 mhz")
 }
 ```
@@ -114,7 +114,7 @@ query/API; no off / external / cluster modes).
 
 ```text
 job otel_collector {
-  memory("3072 mb")
+  memory("3072 mb")            # available to collector + ClickHouse, not whole VM
   cpu("1200 mhz")
   clickhouse_database("otel")
   clickhouse_ttl("")            # e.g. "168h"
@@ -130,7 +130,9 @@ kive deploy --jobs otel_collector
 
 ### Resource split (collector vs ClickHouse)
 
-One kive reservation feeds **two** containers. `clickhouse_memory_pct` and
+`[otel_collector] memory` (`$M`) is RAM **available to collector + ClickHouse**,
+not whole VM RAM (OS/coroot are already excluded). One kive reservation feeds
+**two** containers; there is no host slice. `clickhouse_memory_pct` and
 `clickhouse_cpu_pct` (defaults `75`, set in `vars.conf`) are the **only**
 source of that split: `docker-compose.yml.tpl.bt`,
 `clickhouse-memory.xml.tpl.bt`, and `clickhouse-profiles.xml.tpl.bt` repeat
@@ -237,7 +239,7 @@ redeploy **both** jobs after this change.
 #### Memory / OOM policy
 
 ClickHouse runs in its own container with a hard cgroup limit (`$chMem`, its
-75% share of the job reservation). Internal caps sit **below** that limit so
+75% share of `$M`, the RAM available to the otel job). Internal caps sit **below** that limit so
 queries and merges fail with `MEMORY_LIMIT_EXCEEDED` instead of `OOMKilled`:
 
 | Layer | Policy |
