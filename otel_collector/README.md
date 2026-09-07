@@ -232,7 +232,7 @@ redeploy **both** jobs after this change.
 | Access management | `CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=0` (no SQL user admin) |
 | Server | Empty `remote_url_allow_hosts`; secrets hidden in query output |
 | Concurrency | `max_concurrent_queries=20`, `max_concurrent_insert_queries=8` |
-| Container | `no-new-privileges:true` |
+| Container | `no-new-privileges:true`; `init: true`; `stop_grace_period: 60s` (collector 20s); `make stop` uses `compose down -t 60` |
 
 #### Memory / OOM policy
 

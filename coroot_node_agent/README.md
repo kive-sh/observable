@@ -54,7 +54,7 @@ compete with the workload it observes:
 | Label length | `--max-label-length=512` | Bound metric label heap from long container/path strings |
 | Container scope | `--container-allowlist=^/docker/<bucket_id>-` | Only this bucket’s prefixed containers; host `/var/log` skipped |
 | Agent logs | local driver, 10MB × 3 | Prevent container logs filling worker disks |
-| Restart | `unless-stopped`; 30s grace | Recover after host reboot and flush WAL cleanly |
+| Restart | `unless-stopped`; 30s grace; `make stop` uses `compose down -t 30` | Recover after host reboot and flush WAL cleanly |
 | Scrape caps | `sample_limit: 50000`, `body_size_limit: 20MB` | Bound a runaway target without clipping typical per-container cardinality |
 | Upgrade concurrency | 1 | Preserve cluster-wide visibility during rollout |
 

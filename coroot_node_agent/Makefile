@@ -8,7 +8,7 @@ start: fix-data-perms
 	docker compose up -d --force-recreate --remove-orphans
 
 stop:
-	docker compose down --remove-orphans
+	docker compose down --remove-orphans -t 30
 
 restart: fix-data-perms
 	docker compose up -d --force-recreate --remove-orphans

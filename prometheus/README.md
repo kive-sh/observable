@@ -44,11 +44,11 @@ the same change.
 | **Remote read** | Sample + concurrency caps | same sample cap; 2 concurrent reads |
 | **Scrape caps** | Global `sample_limit` / `body_size_limit` | 50000 samples, 20MB body — fail the target, not the server |
 | **TSDB retention** | Time + size | `15d` and `max(2048, $M×4)` MB |
-| **Shutdown snapshot** | `memory-snapshot-on-shutdown` | Avoid WAL-replay heap spike on restart |
+| **Shutdown snapshot** | `memory-snapshot-on-shutdown` | Avoid WAL-replay heap spike on restart; 60s grace so the snapshot can finish |
 | **ulimits** | Avoid FD / process exhaustion under scrape fanout | nofile/nproc 65536 |
 | **web connections** | Cap inbound UI/API/remote-write | `--web.max-connections=128` |
 | **Agent logs** | local driver, 10MB × 3 | Prevent container logs filling worker disks |
-| **restart / grace** | Survive host restarts; clean stop | `restart: unless-stopped`, `stop_grace_period: 30s` |
+| **restart / grace** | Survive host restarts; clean stop | `restart: unless-stopped`, `init: true`, `stop_grace_period: 60s`; `make stop` uses `compose down -t 60` |
 | **Health** | Authenticated HTTPS `/-/healthy` | `hook_health_check` via `kive.http_request` (bucket CA + basic auth) |
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden1` |
@@ -113,7 +113,8 @@ ignores Swarm-only `deploy.resources`):
 | `GOMAXPROCS` | unset (host CPUs) |
 | `ulimits` | nofile/nproc 65536 |
 | `restart` | `unless-stopped` |
-| `stop_grace_period` | 30s |
+| `init` | `true` |
+| `stop_grace_period` | 60s; `make stop` uses `compose down -t 60` |
 
 `make start` / `make restart` validate certificate files and always
 `--force-recreate` so a deploy rsync that replaces `./data` or `./certs` cannot

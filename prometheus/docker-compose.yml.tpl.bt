@@ -23,7 +23,8 @@ services:
     container_name: [[bucket_id]]-[[job_name]]-server
     hostname: "{{ .WorkerIP }}"
     restart: unless-stopped
-    stop_grace_period: 30s
+    init: true
+    stop_grace_period: 60s
     user: "root"
     # Non-Swarm Compose ignores deploy.resources; pin limits explicitly.
     mem_limit: {{ $memMB }}m
