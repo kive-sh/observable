@@ -136,37 +136,39 @@ not whole VM RAM (OS/coroot are already excluded). One kive reservation feeds
 `clickhouse_cpu_pct` (defaults `75`, set in `vars.conf`) are the **only**
 source of that split: `docker-compose.yml.tpl.bt`,
 `clickhouse-memory.xml.tpl.bt`, and `clickhouse-profiles.xml.tpl.bt` repeat
-the same derivation, so the cgroup limits and ClickHouse's internal caps
-cannot drift apart. Change the percentages in one place and rebuild.
+the same derivation, so the cgroup **memory** limits and ClickHouse's internal
+caps cannot drift apart. Change the percentages in one place and rebuild.
 
-The collector share is computed and clamped first, then ClickHouse takes the
-remainder, so the two always sum to `$M` exactly:
+The collector share of memory is computed and clamped first, then ClickHouse
+takes the remainder, so the two always sum to `$M` exactly. CPU is **shares
+only** (no CFS quota); `clickhouse_cpu_pct` splits the job MHz into relative
+weights. `GOMAXPROCS` still follows the collector's MHz share.
 
 ```text
-otelMem = min(1024, max(256, M × (100 - clickhouse_memory_pct) / 100))
-chMem   = max(512, M - otelMem)
-chMhz   = mhz × clickhouse_cpu_pct / 100
-otelMhz = mhz - chMhz
-quota   = max(10000, mhz_share × 100000 / 2400)      # period 100000
+otelMem     = min(1024, max(256, M × (100 - clickhouse_memory_pct) / 100))
+chMem       = max(512, M - otelMem)
+chMhz       = mhz × clickhouse_cpu_pct / 100
+otelMhz     = mhz - chMhz
+cpu_shares  = clamp(2, 262144, mhz_share)
 ```
 
 ClickHouse takes the larger share because merges and Observe queries dominate;
-the collector is ingest-only. CPU is a **CFS quota**, so `1200 mhz` is split
-into real fractions rather than rounding each container up to a full core.
+the collector is ingest-only. Containers may use idle host CPU; under
+contention ClickHouse outranks the collector by `clickhouse_cpu_pct`.
 
 | Container | Memory | CPU | Soft cap below the cgroup | `oom_score_adj` |
 |-----------|--------|-----|---------------------------|-----------------|
-| collector | `otelMem` (25%, clamped 256–1024) | quota from `otelMhz` | `memory_limiter` 75% (spike 20) then `GOMEMLIMIT` 80% | 300 |
-| clickhouse | `chMem` (remainder, min 512) | quota from `chMhz` | `max_server_memory_usage` 80% | 400 |
+| collector | `otelMem` (25%, clamped 256–1024) | `cpu_shares` from `otelMhz`; `GOMAXPROCS` from the same | `memory_limiter` 75% (spike 20) then `GOMEMLIMIT` 80% | 300 |
+| clickhouse | `chMem` (remainder, min 512) | `cpu_shares` from `chMhz` | `max_server_memory_usage` 80% | 400 |
 
 The collector's limiter trips at 75% so backpressure reaches the agents before
 `GOMEMLIMIT` (80%) starts forcing GC.
 
 | Reservation | Collector | ClickHouse |
 |-------------|-----------|------------|
-| `3072 mb` / `1200 mhz` (recommended) | 768m, `GOMEMLIMIT` 614MiB, quota 12500 (0.125 CPU) | 2304m, server cap 1843m, quota 37500 (0.375 CPU) |
-| `1024 mb` / `600 mhz` (job min) | 256m, `GOMEMLIMIT` 204MiB, quota 10000 (floor) | 768m, server cap 614m, quota 18750 |
-| `8192 mb` / `4800 mhz` (job max) | 1024m, `GOMEMLIMIT` 819MiB, quota 50000 | 7168m, server cap 5734m, quota 150000 |
+| `3072 mb` / `1200 mhz` (recommended) | 768m, `GOMEMLIMIT` 614MiB, shares 300 | 2304m, server cap 1843m, shares 900 |
+| `1024 mb` / `600 mhz` (job min) | 256m, `GOMEMLIMIT` 204MiB, shares 150 | 768m, server cap 614m, shares 450 |
+| `8192 mb` / `4800 mhz` (job max) | 1024m, `GOMEMLIMIT` 819MiB, shares 1200 | 7168m, server cap 5734m, shares 3600 |
 
 Both containers also set `memswap_limit` equal to `mem_limit` so neither can
 swap around its soft cap.

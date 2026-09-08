@@ -33,7 +33,7 @@ the same change.
 | Area | What | Source / formula |
 |------|------|------------------|
 | **Memory budget** | Cgroup hard/soft from RAM available to Prometheus `$M` | `[prometheus] memory` in `bucket.jobs.conf` → KV `memory` (MB). OS/coroot are already excluded |
-| **CPU** | Uncapped in the container | No `cpu_quota` / `cpu_period`; no `GOMAXPROCS`. Kive `cpu` is scheduler accounting only |
+| **CPU** | Priority from reservation; uncapped | `cpu_shares = clamp(2, 262144, mhz)`. No `cpu_quota` / `cpu_period`; no `GOMAXPROCS` |
 | **mem_limit** | Hard cgroup ceil | `$M` (= KV `memory`) |
 | **memswap_limit** | Equal to `mem_limit` (no swap) | same `$M` — forces GC instead of swapping past GOMEMLIMIT |
 | **mem_reservation** | Soft reserve | `min_memory_mb` |
@@ -57,8 +57,9 @@ the same change.
 **Recommended reservation** — `[prometheus] memory` is the RAM **available to
 Prometheus**, not whole VM RAM (OS/coroot are already excluded). Both
 **memory** and **cpu** come from kive (`bucket.jobs.conf` → build →
-`kive/job/prometheus/{memory,cpu}`). `cpu` is kive placement only and is
-**not** applied as a Docker CFS quota or `GOMAXPROCS`. Do not hardcode
+`kive/job/prometheus/{memory,cpu}`). `cpu` sets compose `cpu_shares =
+clamp(2, 262144, mhz)` and kive placement. It is **not** a Docker CFS
+quota or `GOMAXPROCS`. Do not hardcode
 memory limits in compose outside that KV value. This job does **not**
 subtract a host slice from `$M`.
 
@@ -111,7 +112,7 @@ ignores Swarm-only `deploy.resources`):
 | `mem_reservation` | `min_memory_mb` |
 | `GOMEMLIMIT` | 90% of `$M` |
 | `oom_score_adj` | `200` |
-| `cpu_period` / `cpu_quota` | unset (unlimited) |
+| `cpu_shares` | `clamp(2, 262144, mhz)` (no CFS quota) |
 | `GOMAXPROCS` | unset (host CPUs) |
 | `ulimits` | nofile/nproc 65536 |
 | `restart` | `unless-stopped` |
@@ -192,13 +193,13 @@ After deploy, verify limits:
 
 ```bash
 sudo docker inspect "$(sudo docker ps -q --filter name=prometheus-server)" \
-  --format 'memory={{.HostConfig.Memory}} swap={{.HostConfig.MemorySwap}} quota={{.HostConfig.CpuQuota}} period={{.HostConfig.CpuPeriod}} oom={{.HostConfig.OomScoreAdj}}'
+  --format 'memory={{.HostConfig.Memory}} swap={{.HostConfig.MemorySwap}} shares={{.HostConfig.CpuShares}} quota={{.HostConfig.CpuQuota}} oom={{.HostConfig.OomScoreAdj}}'
 sudo docker inspect "$(sudo docker ps -q --filter name=prometheus-server)" \
   --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E 'GOMEMLIMIT|GOMAXPROCS'
 ```
 
 For the recommended reservation, expect memory `2147483648`, swap equal to
-memory, quota `0` (unlimited CPU), OOM score adjustment `200`, and
+memory, shares `2400`, quota `0` (no CFS cap), OOM score adjustment `200`, and
 `GOMEMLIMIT=1843MiB`. `GOMAXPROCS` is not set. If `swap` comes back `-1`, the
 host kernel lacks swap accounting and Docker ignored `memswap_limit`; the
 memory limit still applies.

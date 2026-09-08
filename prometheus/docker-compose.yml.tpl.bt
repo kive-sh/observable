@@ -4,12 +4,16 @@
       cgroup OOM killer. Query and remote-read caps scale with $M so one
       PromQL fanout cannot eat the heap. TSDB size cap bounds mmap/disk
       independently of the 15d time window. CPU is uncapped (no CFS quota,
-      no GOMAXPROCS) so PromQL can use the worker. query.max-concurrency is
+      no GOMAXPROCS) so PromQL can use the worker. cpu_shares =
+      clamp(2, 262144, mhz) so under contention weight tracks the
+      reservation. query.max-concurrency is
       dashboard-sized (16) so Observe fan-out runs instead of blocking on
       the engine semaphore for query.timeout. Rule evals share that engine
       — keep them below API headroom. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $cpuShares := max 2 (min 262144 $cpuMHz) -}}
 {{- $goMemMB := max 512 (div (mul $memMB 90) 100) -}}
 {{- $queryConcurrency := 16 -}}
 {{- $ruleEvals := 2 -}}
@@ -31,6 +35,7 @@ services:
     mem_limit: {{ $memMB }}m
     memswap_limit: {{ $memMB }}m
     mem_reservation: {{ $minMemMB }}m
+    cpu_shares: {{ $cpuShares }}
     oom_score_adj: 200
     ulimits:
       nofile:

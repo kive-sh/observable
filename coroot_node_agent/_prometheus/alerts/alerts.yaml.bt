@@ -68,7 +68,7 @@ groups:
           severity: warning
         annotations:
           summary: "[{{ $labels.kive_job }}] container CPU throttled on {{ $labels.instance }}"
-          description: "container {{ $labels.container_id }} is throttled {{ $value | printf \"%.0f\" }}% of its CPU time — consider raising the CPU limit (instance {{ $labels.instance }})"
+          description: "container {{ $labels.container_id }} is throttled {{ $value | printf \"%.0f\" }}% of its CPU time — kive jobs use cpu_shares (no CFS quota); check host contention or a leftover cpu_quota (instance {{ $labels.instance }})"
           runbook: high_cpu_usage
 
   # ── Memory ───────────────────────────────────────────────────────────────────

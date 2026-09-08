@@ -11,8 +11,9 @@
 {{- end -}}
 {{- /* $M = RAM available to the agent (kive/job/<job>/memory MB); OS already
       excluded. This reservation is the coroot slice other jobs leave out.
-      mem_limit = $M. Node agent runs on every worker, so preserve fractional
-      CPU instead of rounding 1200 MHz up to one full core.
+      mem_limit = $M. CPU: no CFS quota. cpu_shares = clamp(2, 262144, mhz)
+      so a 1200 MHz reservation is a lower weight than data services, not a
+      hard 0.5-CPU cap.
       eBPF maps and the WAL live outside the Go heap, so GOMEMLIMIT is 70%
       (not Prometheus' 90%) to leave non-heap headroom under the cgroup. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
@@ -26,8 +27,7 @@
 {{- $logBurst := max 500 (mul $memMB 4) -}}
 {{- $logPerSecond := max 20 (div $memMB 16) -}}
 {{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
-{{- $cpuPeriod := 100000 -}}
-{{- $cpuQuota := max 10000 (div (mul $cpuMHz $cpuPeriod) 2400) -}}
+{{- $cpuShares := max 2 (min 262144 $cpuMHz) -}}
 {{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
 {{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
 
@@ -46,8 +46,7 @@ services:
     mem_limit: {{ $memMB }}m
     memswap_limit: {{ $memMB }}m
     mem_reservation: {{ $minMemMB }}m
-    cpu_period: {{ $cpuPeriod }}
-    cpu_quota: {{ $cpuQuota }}
+    cpu_shares: {{ $cpuShares }}
     # The observer should be reclaimed before Postgres/ZooKeeper/Vault if the
     # host itself runs out of memory; its container limit still applies first.
     oom_score_adj: 500

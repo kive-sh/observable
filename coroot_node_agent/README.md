@@ -45,7 +45,7 @@ compete with the workload it observes:
 
 | Control | Value | Why |
 |---------|-------|-----|
-| CPU | CFS quota from reservation | `1200 mhz` becomes 50,000/100,000 = **0.5 CPU**, not one rounded-up core |
+| CPU | `cpu_shares` from reservation | `clamp(2, 262144, mhz)` — `1200 mhz` is a lower weight than data services, not a 0.5-CPU cap. No CFS quota |
 | Memory | hard `mem_limit=$M`; `memswap_limit=$M`; `GOMEMLIMIT` **70%** of `$M` | `$M` is RAM available to the agent (OS already excluded). Plain Compose ignores Swarm-only `deploy.resources`; no swap; eBPF maps and the WAL sit outside the Go heap, so 70% (not Prometheus' 90%) leaves non-heap headroom |
 | OOM priority | `oom_score_adj=500` | Reclaim the observer before Postgres/ZooKeeper/Vault under host OOM |
 | WAL spool | `max(128, min(256, $M/2))` MB per node | Bounds agent disk use during collector outages; scales with the reservation |
@@ -80,10 +80,12 @@ The 70% heap ratio is deliberately lower than Prometheus' 90%: this agent's
 eBPF maps, kernel ring buffers, and WAL are allocated outside the Go heap, so
 `GOMEMLIMIT` alone cannot account for them.
 
-The CPU reference is 2400 MHz. The template uses `cpu_period=100000` and
-`cpu_quota=cpu_mhz×100000/2400`, preserving fractional CPU reservations.
-At very high event rates, throttling can drop some telemetry; it does not block
-the observed workload's kernel operations.
+The CPU reference is 2400 MHz for kive placement. Compose sets
+`cpu_shares = clamp(2, 262144, cpu_mhz)` and does **not** apply a CFS quota,
+so the agent may use idle host CPU but loses under contention to larger
+reservations (Postgres, ZooKeeper). At very high event rates the agent can
+still drop some telemetry; it does not block the observed workload's kernel
+operations.
 
 Do **not** add host sysctl tuning to this job: it runs everywhere, while
 Postgres/ZooKeeper/Vault own their service-specific host tuning.
@@ -130,10 +132,10 @@ After deploy, verify coverage and limits:
 ```bash
 kive health_check --jobs coroot_node_agent --wait --verbose
 sudo docker inspect "$(sudo docker ps -q --filter name=coroot_node_agent)" \
-  --format 'memory={{.HostConfig.Memory}} swap={{.HostConfig.MemorySwap}} quota={{.HostConfig.CpuQuota}} period={{.HostConfig.CpuPeriod}} oom={{.HostConfig.OomScoreAdj}}'
+  --format 'memory={{.HostConfig.Memory}} swap={{.HostConfig.MemorySwap}} shares={{.HostConfig.CpuShares}} quota={{.HostConfig.CpuQuota}} oom={{.HostConfig.OomScoreAdj}}'
 ```
 
-For the recommended reservation, expect memory `536870912`, swap equal to
-memory, quota `50000`, period `100000`, and OOM score adjustment `500`. If
+For the recommended reservation, expect memory `1073741824`, swap equal to
+memory, shares `1200`, quota `0` (no CFS cap), and OOM score adjustment `500`. If
 `swap` comes back `-1`, the host kernel lacks swap accounting and Docker
 ignored `memswap_limit`; the memory limit still applies.
