@@ -23,7 +23,6 @@ import {
   formatAxisGB,
   formatAxisIops,
   formatAxisLatencyMs,
-  formatAxisMbps,
   formatAxisPercent,
   formatContainerLabel,
   memoryInstanceExpr,
@@ -91,7 +90,6 @@ const gbY = { tickFormat: formatAxisGB };
 const iopsY = { tickFormat: formatAxisIops };
 const diskY = { tickFormat: formatAxisDiskThroughput };
 const msY = { tickFormat: formatAxisLatencyMs };
-const mbpsY = { tickFormat: formatAxisMbps };
 ```
 
 <p class="obs-live-summary"><span class="live-dot" aria-hidden="true"></span>${summary}</p>
@@ -138,13 +136,13 @@ ${twoCol(
 ${twoCol(
   card({ title: "Disk IOPS", id: "diskIopsGraph" }, resize((width) => linePlot(diskIops, { width, label: "IOPS", y: iopsY, color: { range: containerPool } }))),
   card({ title: "Disk IO utilization", id: "diskIoUtilGraph" }, resize((width) => linePlot(diskUtil, { width, label: "%", percent: true, y: percentY, color: { range: containerPool } }))),
-  card({ title: "Disk throughput", id: "diskDeviceThroughputGraph" }, resize((width) => linePlot(diskThru, { width, label: "B/s", y: diskY, color: { range: containerMemPool } }))),
+  card({ title: "Disk throughput", id: "diskDeviceThroughputGraph" }, resize((width) => linePlot(diskThru, { width, label: "MB/s", y: diskY, color: { range: containerMemPool } }))),
   card({ title: "Disk IO latency", id: "diskIoLatencyGraph" }, resize((width) => linePlot(diskLat, { width, label: "ms", y: msY, color: { range: [diskOps.read, diskOps.write] } })))
 )}
 
 ## Network
 
 ${twoCol(
-  card({ title: "↓ Download", id: "netRxGraph" }, resize((width) => linePlot(netRx, { width, label: "Mbps", y: mbpsY, color: { range: [netColors.download] } }))),
-  card({ title: "↑ Upload", id: "netTxGraph" }, resize((width) => linePlot(netTx, { width, label: "Mbps", y: mbpsY, color: { range: [netColors.upload] } })))
+  card({ title: "↓ Download", id: "netRxGraph" }, resize((width) => linePlot(netRx, { width, label: "MB/s", y: diskY, color: { range: [netColors.download] } }))),
+  card({ title: "↑ Upload", id: "netTxGraph" }, resize((width) => linePlot(netTx, { width, label: "MB/s", y: diskY, color: { range: [netColors.upload] } })))
 )}

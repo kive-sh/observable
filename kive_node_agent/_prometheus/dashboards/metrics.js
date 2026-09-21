@@ -205,14 +205,6 @@ export function formatAxisLatencyMs(v) {
   return `${v.toFixed(1)}`;
 }
 
-export function formatAxisMbps(bytesPerSec) {
-  if (!isFinite(bytesPerSec) || bytesPerSec <= 0) return "0M";
-  const mbps = (bytesPerSec * 8) / 1e6;
-  if (mbps >= 100) return `${Math.round(mbps)}M`;
-  if (mbps >= 10) return `${mbps.toFixed(0)}M`;
-  return `${mbps.toFixed(1)}M`;
-}
-
 export function pipelineTailsExpr(job) {
   return `kive_node_agent_tails{${jobSel(job)}}`;
 }
