@@ -1,0 +1,75 @@
+{{- /* $M = RAM available to this job (kive/job/<job>/memory MB); OS already
+      excluded. The whole reservation is ClickHouse — no collector split.
+      CPU: no CFS quota; cpu_shares = clamp(2, 262144, mhz). Internal caps
+      in clickhouse-memory.xml and clickhouse-profiles.xml use the same $M
+      derivation so cgroup limits and server caps cannot drift apart. */ -}}
+{{- $cfg := "vars/bucket/job/[[job_name]]" -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
+{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $chMem := max 512 $memMB -}}
+{{- $chShares := max 2 (min 262144 $cpuMHz) -}}
+{{- $chThreads := max 1 (min 4 (div $cpuMHz 2400)) -}}
+{{- $chHttps := get "kive/bucket" "[[job_name]]_port_https" -}}
+services:
+  [[job_name]]:
+    image: clickhouse:26.8
+    pull_policy: always
+    container_name: [[bucket_id]]-[[job_name]]
+    hostname: "{{ .WorkerIP }}"
+    network_mode: host
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 60s
+    mem_limit: {{ $chMem }}m
+    memswap_limit: {{ $chMem }}m
+    mem_reservation: {{ max 512 (div $chMem 2) }}m
+    cpu_shares: {{ $chShares }}
+    oom_score_adj: 400
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      CLICKHOUSE_USER: default
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DB: {{ trim (get $cfg "clickhouse_database") }}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 0
+    volumes:
+      - ./data/clickhouse:/var/lib/clickhouse:z
+      - ./certs:/etc/clickhouse-server/certs:ro,z
+      - ./clickhouse-ports.xml:/etc/clickhouse-server/config.d/ports.xml:ro,z
+      - ./clickhouse-protocols.xml:/etc/clickhouse-server/config.d/protocols.xml:ro,z
+      - ./clickhouse-security.xml:/etc/clickhouse-server/config.d/security.xml:ro,z
+      - ./clickhouse-logger.xml:/etc/clickhouse-server/config.d/logger.xml:ro,z
+      - ./clickhouse-memory.xml:/etc/clickhouse-server/config.d/memory.xml:ro,z
+      - ./clickhouse-profiles.xml:/etc/clickhouse-server/users.d/profiles.xml:ro,z
+      - ./clickhouse-users.xml:/etc/clickhouse-server/users.d/users.xml:ro,z
+      - ./clickhouse-openssl.xml:/etc/clickhouse-server/config.d/openssl.xml:ro,z
+      - ./clickhouse-prometheus.xml:/etc/clickhouse-server/config.d/prometheus.xml:ro,z
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+      nproc:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- --no-check-certificate https://127.0.0.1:{{ $chHttps }}/ping | grep -q Ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+    deploy:
+      resources:
+        limits:
+          memory: {{ $chMem }}m
+        reservations:
+          memory: {{ max 512 (div $chMem 2) }}m
+    labels:
+      kive.bucket: "{{ .BucketID }}"
+      kive.job: "{{ .Job }}"
+      kive.allocation: "{{ .AllocationID }}"

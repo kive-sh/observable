@@ -1,0 +1,36 @@
+version("1.0.0")
+description("Dedicated ClickHouse for kive_node_agent logs (kive.logs)")
+selectors("[[job_name]]")
+max_concurrent_restarts(1)
+max_concurrent_starts(1)
+resources {
+  memory { min("1024 mb"); max("8192 mb"); };
+  cpu { min("600 mhz"); max("4800 mhz"); };
+  ports {
+    [[job_name]]_port_https { protocol("https"); };
+    [[job_name]]_port_metrics { protocol("http"); };
+  };
+};
+health_check {
+  timeout_seconds(5);
+  wait { attempts(90); interval_seconds(2); };
+  readiness {
+    # Manifest http probes cannot verify kive-issued TLS (see prometheus hook).
+    # Docker healthcheck still hits HTTPS /ping; kive probes plain /metrics.
+    http {
+      port("[[job_name]]_port_metrics");
+      path("/metrics");
+      expect_status(200);
+    };
+  };
+};
+certs {
+  server {
+    pkcs8(false);
+    one(false);
+    subject { common_name("[[job_name]]"); };
+  };
+};
+hook hook_ensure_secrets {
+  executed_on("post_build")
+}

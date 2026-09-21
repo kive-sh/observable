@@ -1,0 +1,40 @@
+version("1.0.0")
+description("Kive node agent — Docker log shipping to ClickHouse and Coroot-compatible metrics")
+selectors("worker")
+max_concurrent_restarts(3)
+resources {
+  memory { min("256 mb"); max("256 mb"); };
+  cpu { min("600 mhz"); max("2400 mhz"); };
+  ports {
+    [[job_name]]_port_metrics { protocol("http"); };
+  };
+};
+health_check {
+  timeout_seconds(15);
+  wait { attempts(60); interval_seconds(2); };
+  readiness {
+    http {
+      port("[[job_name]]_port_metrics");
+      path("/healthz");
+      expect_status(200);
+    };
+  };
+};
+hook hook_ensure_secrets {
+  executed_on("post_build")
+  # Static DSL: cannot read bucket.jobs.conf. Keep in sync with
+  # [kive_node_agent] clickhouse_job (default "kive_clickhouse").
+  demands {
+    job("kive_clickhouse");
+    config { min_version("1.0.0"); };
+  };
+}
+hook hook_plan_order {
+  executed_on("pre_deploy")
+  # Static DSL: cannot read bucket.jobs.conf. Keep in sync with
+  # [kive_node_agent] clickhouse_job (default "kive_clickhouse").
+  demands {
+    job("kive_clickhouse");
+    config { min_version("1.0.0"); };
+  };
+}

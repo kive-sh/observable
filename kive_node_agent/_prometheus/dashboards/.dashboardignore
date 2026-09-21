@@ -1,0 +1,2 @@
+# Optional gitignore-style patterns for legacy console index only.
+# Observe Dashboards uses *.md / *.js plugins; they are never listed here.

@@ -1,7 +1,0 @@
-data
-certs
-*.tpl
-*.bt
-_prometheus
-_hooks
-_build
