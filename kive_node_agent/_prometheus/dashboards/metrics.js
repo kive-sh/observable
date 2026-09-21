@@ -174,6 +174,45 @@ export function formatContainerLabel(containerId) {
   return parts.length ? parts[parts.length - 1] : id;
 }
 
+export function formatAxisPercent(v) {
+  return isFinite(v) ? `${Math.round(v)}%` : "";
+}
+
+export function formatAxisGB(v) {
+  return isFinite(v) ? `${v >= 10 ? v.toFixed(0) : v.toFixed(1)}G` : "";
+}
+
+export function formatAxisIops(v) {
+  if (!isFinite(v) || v <= 0) return "0";
+  if (v >= 1000) return `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k`;
+  return Math.round(v).toString();
+}
+
+export function formatAxisDiskThroughput(bytesPerSec) {
+  if (!isFinite(bytesPerSec) || bytesPerSec <= 0) return "0";
+  const mbps = bytesPerSec / 1e6;
+  if (mbps >= 1000) return `${(mbps / 1000).toFixed(0)}G`;
+  if (mbps >= 100) return `${Math.round(mbps)}M`;
+  if (mbps >= 10) return `${mbps.toFixed(0)}M`;
+  return `${mbps.toFixed(1)}M`;
+}
+
+export function formatAxisLatencyMs(v) {
+  if (!isFinite(v) || v <= 0) return "0";
+  if (v >= 1000) return `${(v / 1000).toFixed(1)}s`;
+  if (v >= 100) return `${Math.round(v)}`;
+  if (v >= 10) return `${v.toFixed(0)}`;
+  return `${v.toFixed(1)}`;
+}
+
+export function formatAxisMbps(bytesPerSec) {
+  if (!isFinite(bytesPerSec) || bytesPerSec <= 0) return "0M";
+  const mbps = (bytesPerSec * 8) / 1e6;
+  if (mbps >= 100) return `${Math.round(mbps)}M`;
+  if (mbps >= 10) return `${mbps.toFixed(0)}M`;
+  return `${mbps.toFixed(1)}M`;
+}
+
 export function pipelineTailsExpr(job) {
   return `kive_node_agent_tails{${jobSel(job)}}`;
 }

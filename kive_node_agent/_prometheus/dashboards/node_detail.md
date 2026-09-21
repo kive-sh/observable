@@ -19,6 +19,12 @@ import {
   diskDeviceThroughputExpr,
   diskIoLatencyStackExpr,
   diskIoUtilStackExpr,
+  formatAxisDiskThroughput,
+  formatAxisGB,
+  formatAxisIops,
+  formatAxisLatencyMs,
+  formatAxisMbps,
+  formatAxisPercent,
   formatContainerLabel,
   memoryInstanceExpr,
   memoryStackExpr,
@@ -80,6 +86,12 @@ const summary = `${instance} · live`;
 const cpuColor = { domain: CPU_STACK_KEYS, range: CPU_STACK_KEYS.map((k) => cpuModes[k] || "#888") };
 const containerCpuColor = { legend: true, range: containerPool };
 const containerMemColor = { legend: true, range: containerMemPool };
+const percentY = { tickFormat: formatAxisPercent };
+const gbY = { tickFormat: formatAxisGB };
+const iopsY = { tickFormat: formatAxisIops };
+const diskY = { tickFormat: formatAxisDiskThroughput };
+const msY = { tickFormat: formatAxisLatencyMs };
+const mbpsY = { tickFormat: formatAxisMbps };
 ```
 
 <p class="obs-live-summary"><span class="live-dot" aria-hidden="true"></span>${summary}</p>
@@ -94,8 +106,8 @@ ${columns(4,
 ## CPU
 
 ${twoCol(
-  card({ title: "CPU usage", id: "cpuUsageGraph" }, resize((width) => areaPlot(cpu, { width, label: "%", percent: true, color: cpuColor }))),
-  card({ title: "Top CPU applications", id: "containerCpuGraph" }, resize((width) => linePlot(containerCpu, { width, label: "%", percent: true, color: containerCpuColor })))
+  card({ title: "CPU usage", id: "cpuUsageGraph" }, resize((width) => areaPlot(cpu, { width, label: "%", percent: true, y: percentY, color: cpuColor }))),
+  card({ title: "Top CPU applications", id: "containerCpuGraph" }, resize((width) => linePlot(containerCpu, { width, label: "%", percent: true, y: percentY, color: containerCpuColor })))
 )}
 
 ## Memory
@@ -106,7 +118,7 @@ ${twoCol(
     return Plot.plot({
       width,
       height: 240,
-      y: { grid: true, label: "GB" },
+      y: { grid: true, label: "GB", tickFormat: formatAxisGB },
       color: { legend: true, range: [memKinds.used, memKinds.cached] },
       marks: [
         Plot.areaY(mem, { x: "date", y: "value", fill: "series", tip: { maxRadius: Infinity } }),
@@ -118,21 +130,21 @@ ${twoCol(
       ].filter(Boolean),
     });
   })),
-  card({ title: "Top memory applications", id: "containerMemoryGraph" }, resize((width) => linePlot(containerMem, { width, label: "GB", color: containerMemColor })))
+  card({ title: "Top memory applications", id: "containerMemoryGraph" }, resize((width) => linePlot(containerMem, { width, label: "GB", y: gbY, color: containerMemColor })))
 )}
 
 ## Disk
 
 ${twoCol(
-  card({ title: "Disk IOPS", id: "diskIopsGraph" }, resize((width) => linePlot(diskIops, { width, label: "IOPS", color: { range: containerPool } }))),
-  card({ title: "Disk IO utilization", id: "diskIoUtilGraph" }, resize((width) => linePlot(diskUtil, { width, label: "%", percent: true, color: { range: containerPool } }))),
-  card({ title: "Disk throughput", id: "diskDeviceThroughputGraph" }, resize((width) => linePlot(diskThru, { width, label: "B/s", color: { range: containerMemPool } }))),
-  card({ title: "Disk IO latency", id: "diskIoLatencyGraph" }, resize((width) => linePlot(diskLat, { width, label: "ms", color: { range: [diskOps.read, diskOps.write] } })))
+  card({ title: "Disk IOPS", id: "diskIopsGraph" }, resize((width) => linePlot(diskIops, { width, label: "IOPS", y: iopsY, color: { range: containerPool } }))),
+  card({ title: "Disk IO utilization", id: "diskIoUtilGraph" }, resize((width) => linePlot(diskUtil, { width, label: "%", percent: true, y: percentY, color: { range: containerPool } }))),
+  card({ title: "Disk throughput", id: "diskDeviceThroughputGraph" }, resize((width) => linePlot(diskThru, { width, label: "B/s", y: diskY, color: { range: containerMemPool } }))),
+  card({ title: "Disk IO latency", id: "diskIoLatencyGraph" }, resize((width) => linePlot(diskLat, { width, label: "ms", y: msY, color: { range: [diskOps.read, diskOps.write] } })))
 )}
 
 ## Network
 
 ${twoCol(
-  card({ title: "↓ Download", id: "netRxGraph" }, resize((width) => linePlot(netRx, { width, label: "B/s", color: { range: [netColors.download] } }))),
-  card({ title: "↑ Upload", id: "netTxGraph" }, resize((width) => linePlot(netTx, { width, label: "B/s", color: { range: [netColors.upload] } })))
+  card({ title: "↓ Download", id: "netRxGraph" }, resize((width) => linePlot(netRx, { width, label: "Mbps", y: mbpsY, color: { range: [netColors.download] } }))),
+  card({ title: "↑ Upload", id: "netTxGraph" }, resize((width) => linePlot(netTx, { width, label: "Mbps", y: mbpsY, color: { range: [netColors.upload] } })))
 )}
