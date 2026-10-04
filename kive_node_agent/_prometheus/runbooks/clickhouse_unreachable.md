@@ -16,7 +16,7 @@ WAL fills (`wal_full` alert), tails block on Docker's log files.
 On the worker:
 
 ```bash
-sudo docker logs "$(sudo docker ps -q --filter name=kive_node_agent)" --tail 100
+sudo journalctl -u <bucket_id>-kive_node_agent.service -n 100 --no-pager
 curl -s http://127.0.0.1:$(kive cat kv get kive/bucket kive_node_agent_port_metrics | awk '/^value:/{print $2}')/metrics \
   | grep -E 'kive_node_agent_clickhouse_up|write_errors|wal_full|write_queue'
 ```

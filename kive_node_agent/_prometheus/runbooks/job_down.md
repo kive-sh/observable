@@ -18,18 +18,19 @@ kive health_check --jobs kive_node_agent --wait --verbose
 On the affected host:
 
 ```bash
-sudo docker ps --filter name=kive_node_agent
-sudo docker logs "$(sudo docker ps -q --filter name=kive_node_agent)" --tail 100
-sudo docker inspect "$(sudo docker ps -q --filter name=kive_node_agent)" \
+sudo systemctl status <bucket_id>-kive_node_agent.service --no-pager
+sudo journalctl -u <bucket_id>-kive_node_agent.service -n 100 --no-pager
+sudo podman inspect "$(sudo podman ps -q --filter name=kive_node_agent)" \
   --format 'state={{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} memory={{.HostConfig.Memory}} shares={{.HostConfig.CpuShares}}'
-test -S /var/run/docker.sock
+test -S /run/podman/podman.sock
 ls -la ./certs/ca-trust.crt ./clickhouse_password ./data
 ```
 
 ## Common causes
 
-- Docker daemon unavailable or restarting
-- `/var/run/docker.sock` not mounted
+- `<bucket_id>-kive_node_agent.service` failed or is not enabled
+- Podman or `/run/podman/podman.sock` not running on the worker
+- `/run/podman/podman.sock` not mounted into the agent
 - Missing `./certs/ca-trust.crt` or `./clickhouse_password` after deploy
 - ClickHouse unreachable (check `kive_node_agent_clickhouse_up` and
   `clickhouse_unreachable` alert)

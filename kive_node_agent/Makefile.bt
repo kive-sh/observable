@@ -1,0 +1,51 @@
+.PHONY: start stop restart status fix-data-perms fix-certs-perms require-systemd install-unit
+
+PREFIX := [[bucket_id]]
+KUBE_SRC := $(firstword $(wildcard *.kube))
+KUBE := $(notdir $(KUBE_SRC))
+UNIT_FILE := $(PREFIX)-$(KUBE)
+KUBE_DST := /etc/containers/systemd/$(UNIT_FILE)
+YAML_SRC := kube.yml
+UNIT := $(UNIT_FILE:.kube=.service)
+LEGACY := /etc/containers/systemd/$(KUBE)
+LEGACY_UNIT := $(KUBE:.kube=.service)
+
+fix-data-perms:
+	@mkdir -p ./data
+	@chmod 0755 ./data || true
+
+fix-certs-perms:
+	@test -f ./certs/ca-trust.crt || { echo "missing ./certs/ca-trust.crt (deploy stages trust bundle)" >&2; exit 1; }
+	@chmod 0644 ./certs/ca-trust.crt
+
+require-systemd:
+	@test -d /run/systemd/system || { echo "systemd is required to run kive_node_agent" >&2; exit 1; }
+	@command -v systemctl >/dev/null || { echo "systemctl is required to run kive_node_agent" >&2; exit 1; }
+
+install-unit: require-systemd
+	@test -n "$(KUBE_SRC)" || { echo "missing rendered *.kube (kive must render kive_node_agent.kube.tpl.bt)" >&2; exit 1; }
+	@test -f "$(YAML_SRC)" || { echo "missing rendered kube.yml (kive must render kube.yml.tpl.bt)" >&2; exit 1; }
+	mkdir -p /etc/containers/systemd
+	@if [ -f "$(LEGACY)" ]; then \
+		systemctl stop "$(LEGACY_UNIT)" || true; \
+		rm -f "$(LEGACY)"; \
+	fi
+	rm -f /etc/systemd/system/$(UNIT) /etc/systemd/system/$(LEGACY_UNIT)
+	cp "$(KUBE_SRC)" "$(KUBE_DST)"
+	systemctl daemon-reload
+
+start: fix-data-perms fix-certs-perms install-unit
+	systemctl restart "$(UNIT)" || { journalctl -u "$(UNIT)" -n 80 --no-pager >&2; exit 1; }
+
+stop: require-systemd
+	@if [ -n "$(KUBE)" ] && [ -f "$(KUBE_DST)" ]; then \
+		systemctl stop "$(UNIT)" || true; \
+		rm -f "$(KUBE_DST)"; \
+		systemctl daemon-reload; \
+	fi
+
+restart: start
+
+status: require-systemd
+	@test -n "$(KUBE)" || { echo "missing rendered *.kube" >&2; exit 1; }
+	systemctl status "$(UNIT)" --no-pager

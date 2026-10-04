@@ -18,8 +18,7 @@ exhaustion cascades into readonly mode and agent write failures.
 
 ```bash
 df -h ./data/clickhouse
-CID=$(sudo docker ps --format '{{.ID}} {{.Names}}' | awk '/kive_clickhouse/ {print $1; exit}')
-sudo docker logs "$CID" --tail 150
+sudo journalctl -u <bucket_id>-kive_clickhouse.service -n 150 --no-pager
 ```
 
 ```bash
@@ -86,8 +85,8 @@ curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS
 ```
 
 ```bash
-CID=$(sudo docker ps --format '{{.ID}} {{.Names}}' | awk '/kive_clickhouse/ {print $1; exit}')
-sudo docker inspect "$CID" \
+CID=$(sudo podman ps --format '{{.ID}} {{.Names}}' | awk '/kive_clickhouse/ {print $1; exit}')
+sudo podman inspect "$CID" \
   --format 'state={{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} memory={{.HostConfig.Memory}}'
 ```
 

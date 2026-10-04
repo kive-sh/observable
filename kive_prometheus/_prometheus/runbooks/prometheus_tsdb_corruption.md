@@ -2,9 +2,9 @@
 
 ## Alerts
 
-- `prometheus tsdb wal corruptions` — `prometheus_tsdb_wal_corruptions_total`
+- `kive_prometheus tsdb wal corruptions` — `prometheus_tsdb_wal_corruptions_total`
   increased in the last 15 minutes
-- `prometheus tsdb compaction failures` —
+- `kive_prometheus tsdb compaction failures` —
   `prometheus_tsdb_compactions_failed_total` increased and stayed elevated
 
 These indicate storage-layer damage or inability to compact blocks under
@@ -14,15 +14,15 @@ These indicate storage-layer damage or inability to compact blocks under
 
 ```bash
 df -h ./data/prometheus
-docker logs "$(docker ps -q --filter name=prometheus-server)" --tail 200 \
+journalctl -u <bucket_id>-kive_prometheus.service -n 200 --no-pager \
   | grep -Ei 'WAL|corrupt|compaction|mmap|checksum|repair'
-PORT=$(kive cat kv get kive/bucket prometheus_port_http | awk '/^value:/{print $2}')
-curl -s --cacert ./certs/ca-trust.crt --resolve "prometheus:${PORT}:127.0.0.1" \
+PORT=$(kive cat kv get kive/bucket kive_prometheus_port_http | awk '/^value:/{print $2}')
+curl -s --cacert ./certs/ca-trust.crt --resolve "kive_prometheus:${PORT}:127.0.0.1" \
   -u "$USER:$PASS" \
-  "https://prometheus:${PORT}/api/v1/query?query=prometheus_tsdb_wal_corruptions_total"
-curl -s --cacert ./certs/ca-trust.crt --resolve "prometheus:${PORT}:127.0.0.1" \
+  "https://kive_prometheus:${PORT}/api/v1/query?query=prometheus_tsdb_wal_corruptions_total"
+curl -s --cacert ./certs/ca-trust.crt --resolve "kive_prometheus:${PORT}:127.0.0.1" \
   -u "$USER:$PASS" \
-  "https://prometheus:${PORT}/api/v1/query?query=prometheus_tsdb_compactions_failed_total"
+  "https://kive_prometheus:${PORT}/api/v1/query?query=prometheus_tsdb_compactions_failed_total"
 ```
 
 ## Common causes
@@ -35,11 +35,11 @@ curl -s --cacert ./certs/ca-trust.crt --resolve "prometheus:${PORT}:127.0.0.1" \
 ## Remediation
 
 1. Free disk space and confirm the filesystem is healthy and writable.
-2. Restart Prometheus: `kive deploy --jobs prometheus` (or `make restart`).
+2. Restart Prometheus: `kive deploy --jobs kive_prometheus` (or `make restart`).
 3. If WAL corruptions persist, stop the job, back up `./data/prometheus`, and
    follow Prometheus WAL repair / wipe guidance — last resort is removing
    corrupted segments (loses recent samples) after backup.
-4. If only compaction fails under load, raise `[prometheus] memory` / disk
+4. If only compaction fails under load, raise `[kive_prometheus] memory` / disk
    IOPS, reduce cardinality (see `prometheus_tsdb_pressure`), then redeploy.
 5. Confirm corruption/compaction counters stop increasing and
    `/-/ready` returns OK.

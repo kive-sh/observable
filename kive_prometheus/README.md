@@ -1,26 +1,26 @@
-# prometheus
+# kive_prometheus
 
 Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, evaluates alert rules, and accepts remote write over an authenticated HTTPS endpoint.
 
 **Version:** 1.2.6
 
-Image: `<image_registry>/prometheus:2.55.1-golden1` (compose overrides to
-`user: root` for bind-mount writes). `latest` is published as a convenience
+Image: `<image_registry>/prometheus:2.55.1-golden1` (the kube spec runs as
+root for bind-mount writes). `latest` is published as a convenience
 alias but is not used for deployment. Images are published by the zi3a7k
 image_factory bucket and also to GHCR on pushes to `main` / `v*` tags. Set
 `image_registry` in `workspace/bucket.conf` (this workspace uses
 `192.168.1.195:40000/kive`).
 
 ```bash
-docker pull ghcr.io/kive-sh/prometheus:2.55.1-golden1
+podman pull ghcr.io/kive-sh/prometheus:2.55.1-golden1
 ```
 
 ## Use as a template
 
 ```bash
-kive job create prometheus --job-template=prometheus
+kive job create kive_prometheus --job-template=kive_prometheus
 # other folder name — ports/selectors follow [[job_name]]:
-kive job create metrics --job-template=prometheus
+kive job create metrics --job-template=kive_prometheus
 ```
 
 Kive treats any job that ships `prometheus.yml` (plain / `.bt` / `.tpl` / `.tpl.bt`) as the Prometheus **server**. Label workers with the job folder name (default selector).
@@ -32,7 +32,7 @@ the same change.
 
 | Area | What | Source / formula |
 |------|------|------------------|
-| **Memory budget** | Cgroup hard/soft from RAM available to Prometheus `$M` | `[prometheus] memory` in `bucket.jobs.conf` → KV `memory` (MB). OS/coroot are already excluded |
+| **Memory budget** | Cgroup hard/soft from RAM available to Prometheus `$M` | `[kive_prometheus] memory` in `bucket.jobs.conf` → KV `memory` (MB). OS/coroot are already excluded |
 | **CPU** | Priority from reservation; uncapped | `cpu_shares = clamp(2, 262144, mhz)`. No `cpu_quota` / `cpu_period`; no `GOMAXPROCS` |
 | **mem_limit** | Hard cgroup ceil | `$M` (= KV `memory`) |
 | **memswap_limit** | Equal to `mem_limit` (no swap) | same `$M` — forces GC instead of swapping past GOMEMLIMIT |
@@ -47,24 +47,24 @@ the same change.
 | **Shutdown snapshot** | `memory-snapshot-on-shutdown` | Avoid WAL-replay heap spike on restart; 60s grace so the snapshot can finish |
 | **ulimits** | Avoid FD / process exhaustion under scrape fanout | nofile/nproc 65536 |
 | **web connections** | Cap inbound UI/API/remote-write | `--web.max-connections=128` |
-| **Agent logs** | local driver, 10MB × 3 | Prevent container logs filling worker disks |
-| **restart / grace** | Survive host restarts; clean stop | `restart: unless-stopped`, `init: true`, `stop_grace_period: 60s`; `make stop` uses `compose down -t 60` |
+| **Agent logs** | journal via the systemd unit | Prevent container logs filling worker disks |
+| **restart / grace** | Survive host restarts; clean stop | systemd `Restart=always`, `init`, 60s stop grace; `make stop` uses `systemctl disable --now` |
 | **Health** | Authenticated HTTPS `/-/healthy` | `hook_health_check` via `kive.http_request` (bucket CA + basic auth) |
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden1` |
-| **Host OS** | Prometheus-only FD ceilings + THP off | `tune-host.sh` on `make start`/`restart` |
+| **Host OS** | Prometheus-only FD ceilings; THP off on unit start | `tune-host.sh` on `make start`/`restart`; Quadlet `ExecStartPre` writes THP `never` |
 
-**Recommended reservation** — `[prometheus] memory` is the RAM **available to
+**Recommended reservation** — `[kive_prometheus] memory` is the RAM **available to
 Prometheus**, not whole VM RAM (OS/coroot are already excluded). Both
 **memory** and **cpu** come from kive (`bucket.jobs.conf` → build →
-`kive/job/prometheus/{memory,cpu}`). `cpu` sets compose `cpu_shares =
-clamp(2, 262144, mhz)` and kive placement. It is **not** a Docker CFS
+`kive/job/kive_prometheus/{memory,cpu}`). `cpu` sets unit `--cpu-shares =
+clamp(2, 262144, mhz)` and kive placement. It is **not** a Podman CFS
 quota or `GOMAXPROCS`. Do not hardcode
-memory limits in compose outside that KV value. This job does **not**
+memory limits in the unit outside that KV value. This job does **not**
 subtract a host slice from `$M`.
 
 ```toml
-[prometheus]
+[kive_prometheus]
 memory = "2048 mb"    # available to Prometheus, not whole VM
 cpu = "2400 mhz"
 ```
@@ -73,7 +73,7 @@ cpu = "2400 mhz"
 **1024 mb**: a 15d TSDB plus head series cannot run in 512 mb. A workspace
 still pinned to `512 mb` fails validation at `kive build` — raise it in the
 same change. Raising memory requires
-`kive build && kive deploy --jobs prometheus` so templates re-render.
+`kive build && kive deploy --jobs kive_prometheus` so templates re-render.
 
 `$M=2048` yields `mem_limit` 2048m, `GOMEMLIMIT` 1843MiB, query
 max-concurrency 16, query max-samples 10.24M, and TSDB size 8192MB.
@@ -98,36 +98,35 @@ confirm the host actually has that much free under `./data/prometheus`.
 | `max_concurrent_restarts` | **1** |
 
 ```json
-{ "host": "10.0.0.5", "labels": ["prometheus"], "memory": "16 gb", "cpu": "12 ghz" }
+{ "host": "10.0.0.5", "labels": ["kive_prometheus"], "memory": "16 gb", "cpu": "12 ghz" }
 ```
 
 ### Container
 
-Compose (`docker-compose.yml.tpl.bt`) pins resources to `$M` (plain Compose
-ignores Swarm-only `deploy.resources`):
+The kube spec (`kube.yml.tpl.bt`) pins resources to `$M`:
 
 | Setting | Value |
 |---------|-------|
-| `mem_limit` / `memswap_limit` / deploy limits | `$M` |
-| `mem_reservation` | `min_memory_mb` |
+| `--memory` / `--memory-swap` | `$M` |
+| `--memory-reservation` | `min_memory_mb` |
 | `GOMEMLIMIT` | 90% of `$M` |
 | `oom_score_adj` | `200` |
-| `cpu_shares` | `clamp(2, 262144, mhz)` (no CFS quota) |
+| `--cpu-shares` | `clamp(2, 262144, mhz)` (no CFS quota) |
 | `GOMAXPROCS` | unset (host CPUs) |
 | `ulimits` | nofile/nproc 65536 |
-| `restart` | `unless-stopped` |
+| systemd | `Restart=always` |
 | `init` | `true` |
-| `stop_grace_period` | 60s; `make stop` uses `compose down -t 60` |
+| stop grace | 60s; `make stop` uses `systemctl disable --now` |
 
 `make start` / `make restart` validate certificate files and always
-`--force-recreate` so a deploy rsync that replaces `./data` or `./certs` cannot
-leave mounts on deleted inodes.
+restart the systemd unit so a deploy rsync that replaces `./data` or `./certs`
+cannot leave mounts on deleted inodes.
 
 ## TLS and access
 
 The manifest requests a kive-provided, per-worker `server` certificate. Kive
 stages `server.crt`, `server.key`, and `ca-trust.crt` in job-local `./certs`;
-compose mounts that directory read-only at `/etc/prometheus/certs`.
+the unit bind-mounts that directory read-only at `/etc/prometheus/certs`.
 
 Prometheus serves its UI, API, health endpoints, and remote-write receiver over
 HTTPS only. Basic authentication remains enabled. Clients must trust the kive
@@ -138,22 +137,23 @@ but the endpoint accepts HTTPS only. Update UI bookmarks, API clients, and
 remote-write senders from `http://` to `https://` when deploying version 1.2.0.
 
 ```bash
-PORT=$(kive cat kv get kive/bucket prometheus_port_http)
+PORT=$(kive cat kv get kive/bucket kive_prometheus_port_http)
 curl --cacert ./certs/ca-trust.crt \
-  --resolve "prometheus:${PORT}:127.0.0.1" \
-  -u "$USER:$PASS" "https://prometheus:${PORT}/-/healthy"
+  --resolve "kive_prometheus:${PORT}:127.0.0.1" \
+  -u "$USER:$PASS" "https://kive_prometheus:${PORT}/-/healthy"
 ```
 
 ## Host OS tuning
 
-`make start` / `make restart` run `tune-host.sh` as root before compose up.
+`make start` / `make restart` run `tune-host.sh` as root before starting the
+unit.
 Tuning is **Prometheus-scoped only** (not the postgres/zookeeper VM profile):
 
 | Setting | Value |
 |---------|-------|
 | `fs.file-max` | `2097152` |
 | `nofile` / `nproc` | soft/hard `65536` |
-| Transparent Huge Pages | `never` (oneshot `kive-prometheus-thp`) |
+| Transparent Huge Pages | `never` (Quadlet `ExecStartPre`; no extra systemd unit) |
 
 No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs.
 
@@ -172,10 +172,11 @@ auth; the hook is the authoritative gate.
 | File | Purpose |
 |------|---------|
 | `job.conf.bt` | Ports, hooks, selectors, concurrency |
-| `docker-compose.yml.tpl.bt` | `<image_registry>/prometheus:2.55.1-golden1` + hard resource pins, GOMEMLIMIT, query/TSDB caps |
+| `kube.yml.tpl.bt` | Kubernetes Pod spec: `<image_registry>/prometheus:2.55.1-golden1` + resource pins, GOMEMLIMIT, query/TSDB caps |
+| `kive_prometheus.kube.tpl.bt` | Quadlet unit that plays `kube.yml`; `ExecStartPre` sets THP `never` |
 | `prometheus.yml.tpl.bt` | Self-scrape (`kive_job` label) + global scrape caps + `{{ scrapeConfigs }}` / `{{ ruleFiles }}` |
 | `web.config.yml.tpl` | TLS server certificate and basic auth users |
-| `tune-host.sh` | Prometheus-only host FD / THP tuning |
+| `tune-host.sh` | Prometheus-only host FD ceilings; removes leftover `kive-prometheus-thp.service` |
 | `_prometheus/` | Self-alerts (availability, TSDB pressure, WAL/compaction), Observe `health.js` plugin, runbooks |
 
 After changing any job’s `_prometheus/alerts` or `scrape.yaml.tpl`, rebuild and
@@ -184,22 +185,28 @@ regenerate.
 
 ## Deploy
 
+Workers start this job with systemd via a Quadlet `.kube` file (`make start`
+installs `/etc/containers/systemd/<bucket_id>-kive_prometheus.kube` and restarts
+`<bucket_id>-kive_prometheus.service`). Podman must already be running on the
+worker.
+
 ```bash
 kive build
-kive deploy --jobs prometheus
+kive deploy --jobs kive_prometheus
 ```
 
 After deploy, verify limits:
 
 ```bash
-sudo docker inspect "$(sudo docker ps -q --filter name=prometheus-server)" \
+sudo systemctl status <bucket_id>-kive_prometheus.service --no-pager
+sudo podman inspect "$(sudo podman ps -q --filter name=kive_prometheus)" \
   --format 'memory={{.HostConfig.Memory}} swap={{.HostConfig.MemorySwap}} shares={{.HostConfig.CpuShares}} quota={{.HostConfig.CpuQuota}} oom={{.HostConfig.OomScoreAdj}}'
-sudo docker inspect "$(sudo docker ps -q --filter name=prometheus-server)" \
+sudo podman inspect "$(sudo podman ps -q --filter name=kive_prometheus)" \
   --format '{{range .Config.Env}}{{println .}}{{end}}' | grep -E 'GOMEMLIMIT|GOMAXPROCS'
 ```
 
 For the recommended reservation, expect memory `2147483648`, swap equal to
 memory, shares `2400`, quota `0` (no CFS cap), OOM score adjustment `200`, and
 `GOMEMLIMIT=1843MiB`. `GOMAXPROCS` is not set. If `swap` comes back `-1`, the
-host kernel lacks swap accounting and Docker ignored `memswap_limit`; the
+host kernel lacks swap accounting and Podman ignored `--memory-swap`; the
 memory limit still applies.

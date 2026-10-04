@@ -1,0 +1,24 @@
+[Unit]
+Description=Kive ClickHouse ([[job_name]])
+Documentation=man:podman-kube-play(1)
+Requires=network-online.target
+After=network-online.target
+
+[Kube]
+Yaml={{ .JobPath }}/kube.yml
+SetWorkingDirectory=yaml
+AutoUpdate=registry
+LogDriver=journald
+
+[Service]
+TimeoutStartSec=180
+TimeoutStopSec=70
+Restart=always
+RestartSec=2
+OOMScoreAdjust=400
+Delegate=yes
+LimitNOFILE=262144
+LimitNPROC=65536
+
+[Install]
+WantedBy=multi-user.target

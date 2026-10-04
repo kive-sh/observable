@@ -65,7 +65,8 @@ cert by IP SAN.
 | File | Purpose |
 |------|---------|
 | `job.conf.bt` | Ports, certs, health check, secrets hook |
-| `docker-compose.yml.tpl.bt` | `clickhouse:26.8`, host network |
+| `kube.yml.tpl.bt` | Kubernetes Pod spec: `clickhouse:26.8`, host network |
+| `kive_clickhouse.kube.tpl.bt` | Quadlet unit that plays `kube.yml` |
 | `clickhouse-*.xml.tpl.bt` | HTTPS-only listeners, memory caps, RFC1918 ACL |
 | `_prometheus/scrape.yaml.tpl` | `/metrics` on `_port_metrics` |
 | `_prometheus/alerts/alerts.yaml.bt` | Availability + capacity |
@@ -73,19 +74,27 @@ cert by IP SAN.
 
 ## Deploy
 
+Workers start this job with systemd via a Quadlet `.kube` file (`make start`
+installs `/etc/containers/systemd/<bucket_id>-kive_clickhouse.kube` and
+restarts `<bucket_id>-kive_clickhouse.service`). Podman must already be
+running on the worker.
+
 ```bash
 kive build
 kive deploy --jobs kive_clickhouse
 kive health_check --jobs kive_clickhouse --wait --verbose
 ```
 
-Verify HTTPS and metrics:
+Kive readiness probes HTTP `/metrics` (kive http checks cannot verify
+kive-issued TLS). Query and insert stay on HTTPS.
 
 ```bash
 PASS=$(kive cat kv get --reveal secrets/job/kive_clickhouse clickhouse_password | awk '/^value:/{print $2}')
 CH_HTTPS=$(kive cat kv get kive/bucket kive_clickhouse_port_https | awk '/^value:/{print $2}')
+CH_METRICS=$(kive cat kv get kive/bucket kive_clickhouse_port_metrics | awk '/^value:/{print $2}')
 IP=<kive_clickhouse-worker-ip>
 curl -s --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS}/ping"
+curl -s "http://${IP}:${CH_METRICS}/metrics" | head
 ```
 
 Redeploy Prometheus after changing `_prometheus/alerts` or scrape templates.
@@ -99,12 +108,12 @@ Redeploy Prometheus after changing `_prometheus/alerts` or scrape templates.
 | TLS | TLS 1.2+ only |
 | User ACL | `default` limited to RFC1918 + loopback |
 | Access management | `CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=0` |
-| Container | `no-new-privileges:true`; `init: true`; `stop_grace_period: 60s` |
+| Container | `no-new-privileges`; `init`; systemd `Restart=always`; 60s stop grace |
 
 ## Related jobs
 
-- **`kive_node_agent`** — tails Docker logs and inserts into this ClickHouse
-- **`prometheus`** — scrapes `_port_metrics` and loads alerts/runbooks
+- **`kive_node_agent`** — tails container logs and inserts into this ClickHouse
+- **`kive_prometheus`** — scrapes `_port_metrics` and loads alerts/runbooks
 
 This job does **not** replace **`otel_collector`** (OTLP traces/logs). Buckets
 may run both stacks if needed; they use different tables and pipelines.

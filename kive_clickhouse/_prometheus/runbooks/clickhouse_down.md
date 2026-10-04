@@ -19,10 +19,10 @@ kive health_check --jobs kive_clickhouse --wait --verbose
 On the host:
 
 ```bash
-sudo docker ps --filter name=kive_clickhouse
-CID=$(sudo docker ps --format '{{.ID}} {{.Names}}' | awk '/kive_clickhouse/ {print $1; exit}')
-sudo docker logs "$CID" --tail 100
-sudo docker inspect "$CID" \
+sudo systemctl status <bucket_id>-kive_clickhouse.service --no-pager
+sudo journalctl -u <bucket_id>-kive_clickhouse.service -n 100 --no-pager
+CID=$(sudo podman ps --format '{{.ID}} {{.Names}}' | awk '/kive_clickhouse/ {print $1; exit}')
+sudo podman inspect "$CID" \
   --format 'state={{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}}'
 df -h ./data/clickhouse
 ```

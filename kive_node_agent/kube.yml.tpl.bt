@@ -1,0 +1,108 @@
+{{- /* $M = RAM available to the agent (kive/job/<job>/memory MB); OS already
+      excluded. Memory limit = $M. CPU: requests only (no CFS quota).
+      GOMEMLIMIT is 80% (agent README ladder). ClickHouse target comes from
+      clickhouse_job vars (default kive_clickhouse).
+      Host paths use .JobPath (job directory). */ -}}
+{{- $cfg := "vars/bucket/job/[[job_name]]" -}}
+{{- $chJob := trim (getOptional $cfg "clickhouse_job") -}}
+{{- if eq $chJob "" -}}{{- $chJob = "kive_clickhouse" -}}{{- end -}}
+{{- $chHost := trim (index (split (get (printf "kive/job/%s" $chJob) "workers") ",") 0) -}}
+{{- $chHttps := get "kive/bucket" (printf "%s_port_https" $chJob) -}}
+{{- $chDatabase := trim (getOptional $cfg "clickhouse_database") -}}
+{{- if eq $chDatabase "" -}}{{- $chDatabase = "kive" -}}{{- end -}}
+{{- $chTTL := trim (getOptional $cfg "clickhouse_ttl") -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
+{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
+{{- $goMemMB := max 192 (div (mul $memMB 80) 100) -}}
+{{- $walMB := max 128 (min 512 (mul $memMB 2)) -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $cpuShares := max 2 (min 262144 $cpuMHz) -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
+{{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
+{{- $image := printf "%s/kive_node_agent:latest" $imageRegistry -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: [[bucket_id]]-kive-node-agent
+  labels:
+    kive.bucket: "{{ .BucketID }}"
+    kive.job: "{{ .Job }}"
+    kive.allocation: "{{ .AllocationID }}"
+  annotations:
+    io.podman.annotations.pids-limit/kive-node-agent: "256"
+spec:
+  hostNetwork: true
+  hostPID: true
+  restartPolicy: Always
+  containers:
+    - name: kive-node-agent
+      image: {{ $image }}
+      imagePullPolicy: Always
+      args:
+        - --clickhouse-addr={{ $chHost }}:{{ $chHttps }}
+        - --clickhouse-database={{ $chDatabase }}
+        - --clickhouse-password-file=/secrets/clickhouse_password
+        - --clickhouse-ca-file=/certs/ca-trust.crt
+        - --listen=0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_metrics" }}
+        - --client-address={{ .WorkerIP }}
+        - --cgroupfs-root=/host/sys/fs/cgroup
+        - --container-allowlist=^/docker/[[bucket_id]]-
+        - --max-label-length=512
+        - --wal-max-mb={{ $walMB }}
+{{- if ne $chTTL "" }}
+        - --clickhouse-ttl={{ $chTTL }}
+{{- end }}
+      env:
+        - name: GOMEMLIMIT
+          value: {{ $goMemMB }}MiB
+      securityContext:
+        runAsUser: 0
+        runAsGroup: 0
+        readOnlyRootFilesystem: true
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+        seLinuxOptions:
+          type: container_runtime_t
+      resources:
+        limits:
+          memory: {{ $memMB }}Mi
+        requests:
+          memory: {{ $minMemMB }}Mi
+          cpu: {{ $cpuShares }}m
+      volumeMounts:
+        - name: podman-sock
+          mountPath: /var/run/docker.sock
+          readOnly: true
+        - name: cgroupfs
+          mountPath: /host/sys/fs/cgroup
+          readOnly: true
+        - name: ca-trust
+          mountPath: /certs/ca-trust.crt
+          readOnly: true
+        - name: clickhouse-password
+          mountPath: /secrets/clickhouse_password
+          readOnly: true
+        - name: data
+          mountPath: /data
+  volumes:
+    - name: podman-sock
+      hostPath:
+        path: /run/podman/podman.sock
+        type: Socket
+    - name: cgroupfs
+      hostPath:
+        path: /sys/fs/cgroup
+        type: Directory
+    - name: ca-trust
+      hostPath:
+        path: {{ .JobPath }}/certs/ca-trust.crt
+        type: File
+    - name: clickhouse-password
+      hostPath:
+        path: {{ .JobPath }}/clickhouse_password
+        type: File
+    - name: data
+      hostPath:
+        path: {{ .JobPath }}/data
+        type: DirectoryOrCreate

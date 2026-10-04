@@ -1,14 +1,5 @@
 <clickhouse>
     <protocols>
-        <plain_http>
-            <type>http</type>
-        </plain_http>
-        <sidecar_https>
-            <type>tls</type>
-            <impl>plain_http</impl>
-            <host>0.0.0.0</host>
-            <port>{{ get "kive/bucket" "[[job_name]]_port_https" }}</port>
-        </sidecar_https>
         <local_metrics>
             <type>prometheus</type>
             <host>0.0.0.0</host>

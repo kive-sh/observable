@@ -5,14 +5,14 @@ on:
     branches: [main]
     tags: ["v*"]
     paths:
-      - "prometheus/_build/**"
+      - "kive_prometheus/_build/**"
       - "otel_collector/_build/**"
       - "coroot_node_agent/_build/**"
       - ".github/workflows/docker.yml"
   pull_request:
     branches: [main]
     paths:
-      - "prometheus/_build/**"
+      - "kive_prometheus/_build/**"
       - "otel_collector/_build/**"
       - "coroot_node_agent/_build/**"
       - ".github/workflows/docker.yml"
@@ -34,7 +34,7 @@ jobs:
       matrix:
         include:
           - name: prometheus
-            context: prometheus/_build
+            context: kive_prometheus/_build
           - name: otel_collector
             context: otel_collector/_build
           - name: coroot_node_agent

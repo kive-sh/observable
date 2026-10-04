@@ -19,7 +19,7 @@ Check ClickHouse health and agent logs:
 
 ```bash
 kive health_check --jobs kive_clickhouse --wait --verbose
-sudo docker logs "$(sudo docker ps -q --filter name=kive_node_agent)" --tail 100
+sudo journalctl -u <bucket_id>-kive_node_agent.service -n 100 --no-pager
 du -sh ./data/wal
 ```
 

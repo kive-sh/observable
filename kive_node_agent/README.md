@@ -12,13 +12,13 @@ on pushes to `main` and version tags. Set `image_registry` in
 `workspace/bucket.conf` (defaults to `ghcr.io/kive-sh`).
 
 ```bash
-docker pull ghcr.io/kive-sh/kive_node_agent:latest
+podman pull ghcr.io/kive-sh/kive_node_agent:latest
 ```
 
 ## Role in the stack
 
 ```
-Docker containers --API--> kive_node_agent --HTTPS--> kive_clickhouse (kive.logs)
+Podman containers --API--> kive_node_agent --HTTPS--> kive_clickhouse (kive.logs)
         |                         |
         +--- cgroup/procfs --------+---- Prometheus (/metrics, /healthz)
 ```
@@ -44,11 +44,13 @@ kive job create kive_node_agent --job-template=kive_node_agent
 | Port | `<job>_port_metrics` |
 
 Every target host must have the `worker` label. The agent requires Linux,
-`pid: host`, `cgroup: host`, the Docker socket, and a read-only cgroup bind
-mount (`/sys/fs/cgroup` → `/host/sys/fs/cgroup`). Host and container metrics
-need the host PID and cgroup namespaces so `/proc/<pid>/cgroup` resolves to
-paths under the bind mount. It runs as root (for taskstats) but is not
-privileged.
+systemd, rootful Podman already running with `/run/podman/podman.sock`,
+`pid: host`, and a read-only cgroup bind mount (`/sys/fs/cgroup` →
+`/host/sys/fs/cgroup`). `make start` installs a Podman Quadlet `.kube` unit.
+The socket is mounted at `/var/run/docker.sock` inside the container so
+the agent’s Docker API client reaches Podman. Host and container metrics need
+the host PID and cgroup namespaces so `/proc/<pid>/cgroup` resolves to paths
+under the bind mount. It runs as root (for taskstats) but is not privileged.
 
 ## Resource policy
 
@@ -98,7 +100,8 @@ Hooks:
 | File | Purpose |
 |------|---------|
 | `job.conf.bt` | Ports, health check, upstream demands |
-| `docker-compose.yml.tpl.bt` | Published agent image, host network |
+| `kube.yml.tpl.bt` | Kubernetes Pod spec (`podman kube play`) |
+| `kive_node_agent.kube.tpl.bt` | Quadlet unit that plays `kube.yml` |
 | `clickhouse_password.tpl` | Rendered password file (not env) |
 | `_prometheus/scrape.yaml.tpl` | `/metrics` scrape |
 | `_prometheus/alerts/alerts.yaml.bt` | Pipeline + host/container alerts |
@@ -108,6 +111,11 @@ Hooks:
 Redeploy Prometheus after changing `_prometheus/alerts` or scrape templates.
 
 ## Deploy
+
+Workers start this job with systemd via a Quadlet `.kube` file (`make start`
+installs `/etc/containers/systemd/<bucket_id>-kive_node_agent.kube` and
+restarts `<bucket_id>-kive_node_agent.service`). Podman and
+`/run/podman/podman.sock` must already be running on the worker.
 
 ```bash
 kive build
@@ -128,9 +136,8 @@ curl -s "http://127.0.0.1:${PORT}/metrics" | grep -E 'node_net_received_bytes_to
 Expect `kive_node_agent_container_metrics_up 1` and `container_resources_*` for
 each allowlisted job container when cgroup discovery is working. Network panels
 need `node_net_*` counters on filtered host interfaces (`eth*`, `ens*`, `enp*`,
-`bond*`, `br*`, …). After changing the agent image, redeploy with
-`pull_policy: always` (the template default) so workers pick up
-`ghcr.io/kive-sh/kive_node_agent:latest`.
+`bond*`, `br*`, …). After changing the agent image, redeploy; `kube.yml` sets
+`imagePullPolicy: Always` so workers pick up `ghcr.io/kive-sh/kive_node_agent:latest`.
 
 Query recent logs in ClickHouse:
 
@@ -162,4 +169,4 @@ path for application stdout.
 ## Related jobs
 
 - **`kive_clickhouse`** — dedicated log store (required)
-- **`prometheus`** — scrapes metrics and loads alerts/dashboards
+- **`kive_prometheus`** — scrapes metrics and loads alerts/dashboards

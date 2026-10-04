@@ -1,5 +1,5 @@
 {{- /* Full job reservation is ClickHouse RAM. Same derivation as
-      docker-compose.yml.tpl.bt and clickhouse-profiles.xml.tpl.bt.
+      kube.yml.tpl.bt and clickhouse-profiles.xml.tpl.bt.
       Server cap stays 80% of $chMem — the "clickhouse memory high" alert
       fires at 85% of the cgroup. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}

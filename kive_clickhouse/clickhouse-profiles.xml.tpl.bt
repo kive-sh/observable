@@ -1,5 +1,5 @@
 {{- /* Query + insert profile limits from the ClickHouse server cap.
-      Same split derivation as docker-compose.yml.tpl.bt and
+      Same split derivation as kube.yml.tpl.bt and
       clickhouse-memory.xml.tpl.bt. max_threads follows job MHz. */ -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}

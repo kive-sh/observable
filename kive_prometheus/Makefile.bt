@@ -1,0 +1,72 @@
+.PHONY: start stop restart status fix-data-perms fix-certs-perms tune-host require-systemd install-unit
+
+PREFIX := [[bucket_id]]
+KUBE_SRC := $(firstword $(wildcard *.kube))
+KUBE := $(notdir $(KUBE_SRC))
+UNIT_FILE := $(PREFIX)-$(KUBE)
+KUBE_DST := /etc/containers/systemd/$(UNIT_FILE)
+YAML_SRC := kube.yml
+UNIT := $(UNIT_FILE:.kube=.service)
+LEGACY := /etc/containers/systemd/$(KUBE)
+LEGACY_UNIT := $(KUBE:.kube=.service)
+
+tune-host:
+	@chmod 0755 ./tune-host.sh
+	@./tune-host.sh
+
+fix-data-perms:
+	mkdir -p ./data/prometheus
+	chmod 0755 ./data ./data/prometheus || true
+
+fix-certs-perms:
+	@for file in ./certs/server.crt ./certs/server.key ./certs/ca-trust.crt; do \
+		test -f "$$file" || { echo "missing required certificate: $$file" >&2; exit 1; }; \
+	done
+	chmod 0755 ./certs
+	chmod 0644 ./certs/server.crt ./certs/ca-trust.crt
+	chmod 0600 ./certs/server.key
+	@if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
+		chcon -R -t container_file_t -l s0 ./certs || true; \
+		chcon -t container_file_t -l s0 ./prometheus.yml ./web.config.yml ./kube.yml 2>/dev/null || true; \
+	fi
+
+require-systemd:
+	@test -d /run/systemd/system || { echo "systemd is required to run kive_prometheus" >&2; exit 1; }
+	@command -v systemctl >/dev/null || { echo "systemctl is required to run kive_prometheus" >&2; exit 1; }
+
+install-unit: require-systemd
+	@test -n "$(KUBE_SRC)" || { echo "missing rendered *.kube (kive must render kive_prometheus.kube.tpl.bt)" >&2; exit 1; }
+	@test -f "$(YAML_SRC)" || { echo "missing rendered kube.yml (kive must render kube.yml.tpl.bt)" >&2; exit 1; }
+	mkdir -p /etc/containers/systemd
+	@if [ -f "$(LEGACY)" ]; then \
+		systemctl stop "$(LEGACY_UNIT)" || true; \
+		rm -f "$(LEGACY)"; \
+	fi
+	@for old in prometheus $(PREFIX)-prometheus; do \
+		if [ -f "/etc/containers/systemd/$$old.kube" ]; then \
+			systemctl stop "$$old.service" || true; \
+			rm -f "/etc/containers/systemd/$$old.kube"; \
+		fi; \
+		rm -f "/etc/systemd/system/$$old.service"; \
+	done
+	rm -f /etc/systemd/system/$(UNIT) /etc/systemd/system/$(LEGACY_UNIT)
+	cp "$(KUBE_SRC)" "$(KUBE_DST)"
+	systemctl daemon-reload
+
+# Always restart: deploy rsync can replace ./data or ./certs under a
+# running container, leaving mounts on deleted inodes (`…//deleted`).
+start: tune-host fix-data-perms fix-certs-perms install-unit
+	systemctl restart "$(UNIT)" || { journalctl -u "$(UNIT)" -n 80 --no-pager >&2; exit 1; }
+
+stop: require-systemd
+	@if [ -n "$(KUBE)" ] && [ -f "$(KUBE_DST)" ]; then \
+		systemctl stop "$(UNIT)" || true; \
+		rm -f "$(KUBE_DST)"; \
+		systemctl daemon-reload; \
+	fi
+
+restart: start
+
+status: require-systemd
+	@test -n "$(KUBE)" || { echo "missing rendered *.kube" >&2; exit 1; }
+	systemctl status "$(UNIT)" --no-pager
