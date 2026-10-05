@@ -1,0 +1,10 @@
+[Unit]
+Description=Kive Prometheus TSDB snapshot ([[job_name]])
+After=network-online.target [[bucket_id]]-[[job_name]].service
+
+[Service]
+Type=oneshot
+WorkingDirectory={{ .JobPath }}
+ExecStart={{ .JobPath }}/backup.sh
+Nice=10
+IOSchedulingClass=idle

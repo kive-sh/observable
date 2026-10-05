@@ -1,0 +1,14 @@
+# syntax=docker/dockerfile:1
+# Pin the official ClickHouse 26.8 image and ensure the backups disk path exists.
+
+ARG CLICKHOUSE_SOURCE_IMAGE=clickhouse:26.8@sha256:47ef918e86854015f4e75848fe37f893808dd379055b0fcab1adcde583e693d4
+ARG BASE_IMAGE=base-image-must-be-supplied
+
+FROM ${CLICKHOUSE_SOURCE_IMAGE}
+
+ARG BASE_IMAGE
+
+USER 0
+RUN mkdir -p /var/lib/clickhouse/backups && \
+    chown clickhouse:clickhouse /var/lib/clickhouse/backups
+USER clickhouse

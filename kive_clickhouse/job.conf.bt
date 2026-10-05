@@ -1,4 +1,4 @@
-version("1.0.0")
+version("1.1.0")
 description("Dedicated ClickHouse for kive_node_agent logs (kive.logs)")
 selectors("[[job_name]]")
 max_concurrent_restarts(1)
@@ -14,6 +14,13 @@ resources {
 health_check {
   timeout_seconds(5);
   wait { attempts(90); interval_seconds(2); };
+  liveness {
+    # job.conf.bt is transpiled without catalog bucket_id at health_check
+    # time, so [[bucket_id]]-job becomes -job and systemctl treats -k as a flag.
+    ssh {
+      command("test -n \"$(systemctl list-units --type=service --state=active --no-legend --plain -- '*-[[job_name]].service')\"");
+    };
+  };
   readiness {
     # Kive http probes cannot verify kive-issued TLS. Query/insert stay on
     # HTTPS; readiness hits the plain HTTP metrics listener.

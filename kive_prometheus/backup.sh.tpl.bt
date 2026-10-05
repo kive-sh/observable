@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Prometheus admin API TSDB snapshot, then copy out of the live volume.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PORT="{{ get "kive/bucket" "[[job_name]]_port_http" }}"
+USER="{{ getSecret "admin_username" }}"
+PASS_FILE="${SCRIPT_DIR}/admin_password"
+CA="${SCRIPT_DIR}/certs/ca-trust.crt"
+DEST="${SCRIPT_DIR}/data/backups"
+HOST="{{ .WorkerIP }}"
+
+if [ ! -s "${PASS_FILE}" ]; then
+  echo "missing ${PASS_FILE}" >&2
+  exit 1
+fi
+PASS="$(tr -d '\r\n' < "${PASS_FILE}")"
+mkdir -p "${DEST}"
+
+body="$(curl -sf --cacert "${CA}" -u "${USER}:${PASS}" -XPOST "https://${HOST}:${PORT}/api/v1/admin/tsdb/snapshot")"
+name="$(printf '%s' "${body}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["name"])')"
+src="${SCRIPT_DIR}/data/prometheus/snapshots/${name}"
+if [ ! -d "${src}" ]; then
+  echo "snapshot dir missing: ${src}" >&2
+  echo "${body}" >&2
+  exit 1
+fi
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+cp -a "${src}" "${DEST}/snapshot-${stamp}"
+# Keep the last 3 copies on the job volume.
+ls -1dt "${DEST}"/snapshot-* 2>/dev/null | tail -n +4 | xargs -r rm -rf
+echo "snapshot ok ${DEST}/snapshot-${stamp}"

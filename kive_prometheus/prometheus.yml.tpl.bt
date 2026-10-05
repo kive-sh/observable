@@ -11,12 +11,12 @@ scrape_configs:
     basic_auth:
       username: {{ getSecret "admin_username" }}
       password: {{ getSecret "admin_password" }}
-    # Self-scrape stays on loopback; kive's job-name cert may not include a
-    # localhost SAN, so hostname verification cannot be enabled here.
+    # Job leaf certs carry IP SANs; scrape the allocation IP so verification
+    # matches (loopback is not on the cert).
     tls_config:
-      insecure_skip_verify: true
+      ca_file: /etc/prometheus/certs/ca-trust.crt
     static_configs:
-      - targets: ['127.0.0.1:{{ get "kive/bucket" "[[job_name]]_port_http" }}']
+      - targets: ['{{ .WorkerIP }}:{{ get "kive/bucket" "[[job_name]]_port_http" }}']
         labels:
           kive_job: [[job_name]]
 

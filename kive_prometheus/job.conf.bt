@@ -1,4 +1,4 @@
-version("1.2.6")
+version("1.3.0")
 description("Prometheus metrics server (scrape aggregation, alerts, remote write)")
 selectors("[[job_name]]")
 max_concurrent_restarts(1)
@@ -12,6 +12,16 @@ resources {
 health_check {
   timeout_seconds(5);
   wait { attempts(60); interval_seconds(2); };
+  liveness {
+    # job.conf.bt is transpiled without catalog bucket_id at health_check
+    # time, so [[bucket_id]]-job becomes -job and systemctl treats -k as a flag.
+    ssh {
+      command("test -n \"$(systemctl list-units --type=service --state=active --no-legend --plain -- '*-[[job_name]].service')\"");
+    };
+  };
+  # No readiness probe: kive http probes cannot verify kive-issued TLS, and a
+  # bare tcp probe makes Prometheus log "TLS handshake error ... EOF" on every
+  # poll. hook_health_check (readiness, same wait/retry) checks HTTPS /-/healthy.
 };
 certs {
   server {

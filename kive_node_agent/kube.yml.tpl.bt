@@ -2,7 +2,9 @@
       excluded. Memory limit = $M. CPU: requests only (no CFS quota).
       GOMEMLIMIT is 80% (agent README ladder). ClickHouse target comes from
       clickhouse_job vars (default kive_clickhouse).
-      Host paths use .JobPath (job directory). */ -}}
+      Host paths use .JobPath (job directory).
+      The Podman socket mount is read-only; the API is not. A compromised
+      agent is host-runtime equivalent. */ -}}
 {{- $cfg := "vars/bucket/job/[[job_name]]" -}}
 {{- $chJob := trim (getOptional $cfg "clickhouse_job") -}}
 {{- if eq $chJob "" -}}{{- $chJob = "kive_clickhouse" -}}{{- end -}}
@@ -20,30 +22,34 @@
 {{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
 {{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
 {{- $image := printf "%s/kive_node_agent:latest" $imageRegistry -}}
+{{- $metricsPort := get "kive/bucket" "[[job_name]]_port_metrics" -}}
 apiVersion: v1
 kind: Pod
 metadata:
-  name: [[bucket_id]]-kive-node-agent
+  name: [[bucket_id]]-[[job_name]]-pod
   labels:
     kive.bucket: "{{ .BucketID }}"
     kive.job: "{{ .Job }}"
     kive.allocation: "{{ .AllocationID }}"
   annotations:
-    io.podman.annotations.pids-limit/kive-node-agent: "256"
+    io.podman.annotations.pids-limit/[[bucket_id]]-[[job_name]]: "256"
 spec:
+  # hostPID is required for cgroup/container inspection. Podman --init
+  # cannot run when the PID namespace is shared with the host.
   hostNetwork: true
   hostPID: true
   restartPolicy: Always
   containers:
-    - name: kive-node-agent
+    - name: [[bucket_id]]-[[job_name]]
       image: {{ $image }}
-      imagePullPolicy: Always
+      imagePullPolicy: IfNotPresent
       args:
         - --clickhouse-addr={{ $chHost }}:{{ $chHttps }}
         - --clickhouse-database={{ $chDatabase }}
+        - --clickhouse-user=kive_agent
         - --clickhouse-password-file=/secrets/clickhouse_password
         - --clickhouse-ca-file=/certs/ca-trust.crt
-        - --listen=0.0.0.0:{{ get "kive/bucket" "[[job_name]]_port_metrics" }}
+        - --listen=0.0.0.0:{{ $metricsPort }}
         - --client-address={{ .WorkerIP }}
         - --cgroupfs-root=/host/sys/fs/cgroup
         - --container-allowlist=^/docker/[[bucket_id]]-
@@ -70,6 +76,13 @@ spec:
         requests:
           memory: {{ $minMemMB }}Mi
           cpu: {{ $cpuShares }}m
+      ports:
+        - name: metrics
+          containerPort: {{ $metricsPort }}
+          protocol: TCP
+      # Distroless: no curl/nc/sh. Podman httpGet/tcpSocket healthchecks
+      # become those binaries and mark the container unhealthy. Kive SSH +
+      # HTTP probes run on the host instead.
       volumeMounts:
         - name: podman-sock
           mountPath: /var/run/docker.sock
@@ -79,6 +92,12 @@ spec:
           readOnly: true
         - name: ca-trust
           mountPath: /certs/ca-trust.crt
+          readOnly: true
+        - name: client-cert
+          mountPath: /certs/clickhouse_client.crt
+          readOnly: true
+        - name: client-key
+          mountPath: /certs/clickhouse_client.key
           readOnly: true
         - name: clickhouse-password
           mountPath: /secrets/clickhouse_password
@@ -97,6 +116,14 @@ spec:
     - name: ca-trust
       hostPath:
         path: {{ .JobPath }}/certs/ca-trust.crt
+        type: File
+    - name: client-cert
+      hostPath:
+        path: {{ .JobPath }}/certs/clickhouse_client.crt
+        type: File
+    - name: client-key
+      hostPath:
+        path: {{ .JobPath }}/certs/clickhouse_client.key
         type: File
     - name: clickhouse-password
       hostPath:

@@ -1,6 +1,7 @@
-version("1.0.0")
+version("1.1.0")
 description("Kive node agent — Docker log shipping to ClickHouse and Coroot-compatible metrics")
 selectors("worker")
+max_concurrent_starts(0)
 max_concurrent_restarts(3)
 resources {
   memory { min("256 mb"); max("256 mb"); };
@@ -12,6 +13,13 @@ resources {
 health_check {
   timeout_seconds(15);
   wait { attempts(60); interval_seconds(2); };
+  liveness {
+    # job.conf.bt is transpiled without catalog bucket_id at health_check
+    # time, so [[bucket_id]]-job becomes -job and systemctl treats -k as a flag.
+    ssh {
+      command("test -n \"$(systemctl list-units --type=service --state=active --no-legend --plain -- '*-[[job_name]].service')\"");
+    };
+  };
   readiness {
     http {
       port("[[job_name]]_port_metrics");
@@ -20,13 +28,20 @@ health_check {
     };
   };
 };
+certs {
+  clickhouse_client {
+    pkcs8(false);
+    one(false);
+    subject { common_name("[[job_name]]"); };
+  };
+};
 hook hook_ensure_secrets {
   executed_on("post_build")
   # Static DSL: cannot read bucket.jobs.conf. Keep in sync with
   # [kive_node_agent] clickhouse_job (default "kive_clickhouse").
   demands {
     job("kive_clickhouse");
-    config { min_version("1.0.0"); };
+    config { min_version("1.1.0"); };
   };
 }
 hook hook_plan_order {
@@ -35,6 +50,6 @@ hook hook_plan_order {
   # [kive_node_agent] clickhouse_job (default "kive_clickhouse").
   demands {
     job("kive_clickhouse");
-    config { min_version("1.0.0"); };
+    config { min_version("1.1.0"); };
   };
 }

@@ -1,15 +1,11 @@
 # kive_prometheus
 
-Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, evaluates alert rules, and accepts remote write over an authenticated HTTPS endpoint.
+Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, evaluates alert rules, and accepts remote write over an authenticated HTTPS endpoint. It does not demand ZooKeeper, Postgres, or HAProxy — deploy it with the rest of observe at any time.
 
-**Version:** 1.2.6
+**Version:** 1.3.0
 
-Image: `<image_registry>/prometheus:2.55.1-golden1` (the kube spec runs as
-root for bind-mount writes). `latest` is published as a convenience
-alias but is not used for deployment. Images are published by the zi3a7k
-image_factory bucket and also to GHCR on pushes to `main` / `v*` tags. Set
-`image_registry` in `workspace/bucket.conf` (this workspace uses
-`192.168.1.195:40000/kive`).
+Image: `<image_registry>/prometheus:2.55.1-golden1` (runs as uid 65534).
+`latest` is published as a convenience alias but is not used for deployment.
 
 ```bash
 podman pull ghcr.io/kive-sh/prometheus:2.55.1-golden1
@@ -49,7 +45,7 @@ the same change.
 | **web connections** | Cap inbound UI/API/remote-write | `--web.max-connections=128` |
 | **Agent logs** | journal via the systemd unit | Prevent container logs filling worker disks |
 | **restart / grace** | Survive host restarts; clean stop | systemd `Restart=always`, `init`, 60s stop grace; `make stop` uses `systemctl disable --now` |
-| **Health** | Authenticated HTTPS `/-/healthy` | `hook_health_check` via `kive.http_request` (bucket CA + basic auth) |
+| **Health** | SSH unit liveness + TCP listener + authenticated HTTPS `/-/healthy` | `systemctl is-active`; TCP probe; `hook_health_check` via `kive.http_request` (bucket CA + basic auth) |
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden1` |
 | **Host OS** | Prometheus-only FD ceilings; THP off on unit start | `tune-host.sh` on `make start`/`restart`; Quadlet `ExecStartPre` writes THP `never` |
@@ -162,10 +158,12 @@ No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs.
 | Hook | When | Description |
 |------|------|-------------|
 | `hook_ensure_secrets` | post_build | admin username/password + bcrypt hash |
-| `hook_health_check` | health_check | HTTPS `/-/healthy` via `kive.http_request` (bucket CA + basic auth) |
+| `hook_health_check` | readiness | HTTPS `/-/healthy` via `kive.http_request` (bucket CA + basic auth) |
 
-Manifest `health_check.checks` stays empty because `/-/healthy` requires basic
-auth; the hook is the authoritative gate.
+Manifest liveness is SSH `systemctl list-units` for an active `*-[[job_name]].service`
+(do not prefix `[[bucket_id]]` in `job.conf.bt`: health_check transpiles without
+the catalog id). Readiness TCP waits for the listener; the hook is the HTTPS
+gate because `/-/healthy` requires basic auth and kive-issued TLS.
 
 ## Key files
 

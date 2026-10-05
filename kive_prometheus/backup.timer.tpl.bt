@@ -1,0 +1,10 @@
+[Unit]
+Description=Kive Prometheus TSDB snapshot timer ([[job_name]])
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=20m
+
+[Install]
+WantedBy=timers.target

@@ -3,7 +3,7 @@
 Dedicated ClickHouse for **`kive_node_agent`** log storage. Receives HTTPS
 inserts into `kive.logs` (Observe contract) from agents on every worker.
 
-**Version:** 1.0.0 (ClickHouse `26.8`, [Docker Official Image](https://hub.docker.com/_/clickhouse))
+**Version:** 1.1.0 (ClickHouse `docker.io/library/clickhouse:26.8`)
 
 ## Role in the stack
 
@@ -15,7 +15,9 @@ Prometheus scrapes /metrics
 ```
 
 Deploy **`kive_clickhouse` before `kive_node_agent`**. The agent job demands
-this job and copies its ClickHouse password at build time.
+this job and copies its ClickHouse password at build time. ClickHouse and
+Prometheus do **not** demand ZooKeeper, Postgres, or HAProxy — the observe
+stack can deploy on its own.
 
 ## Use as a template
 
@@ -65,9 +67,9 @@ cert by IP SAN.
 | File | Purpose |
 |------|---------|
 | `job.conf.bt` | Ports, certs, health check, secrets hook |
-| `kube.yml.tpl.bt` | Kubernetes Pod spec: `clickhouse:26.8`, host network |
+| `kube.yml.tpl.bt` | Kubernetes Pod spec: `docker.io/library/clickhouse:26.8` as uid 101, host network |
 | `kive_clickhouse.kube.tpl.bt` | Quadlet unit that plays `kube.yml` |
-| `clickhouse-*.xml.tpl.bt` | HTTPS-only listeners, memory caps, RFC1918 ACL |
+| `clickhouse-*.xml.tpl.bt` | HTTPS-only listeners, memory caps, kive_agent ACL |
 | `_prometheus/scrape.yaml.tpl` | `/metrics` on `_port_metrics` |
 | `_prometheus/alerts/alerts.yaml.bt` | Availability + capacity |
 | `_hooks/hook_ensure_secrets.py` | Generate `clickhouse_password` |
@@ -103,11 +105,11 @@ Redeploy Prometheus after changing `_prometheus/alerts` or scrape templates.
 
 | Control | Policy |
 |---------|--------|
-| Protocols | HTTPS query/insert on `0.0.0.0`; metrics on `0.0.0.0` (RFC1918 scrape) |
+| Protocols | HTTPS query/insert on `0.0.0.0`; metrics on `0.0.0.0` (nft allow-list of kive workers) |
+| User ACL | `default` on loopback plus bucket var `metrics_acl_extra_ips` (the kive server host; its auto `observe.conf` DSN logs in as `default`); `kive_agent` on kive worker IPs |
 | Disabled ports | HTTP, TCP, MySQL, PostgreSQL, gRPC, interserver, keeper |
-| TLS | TLS 1.2+ only |
-| User ACL | `default` limited to RFC1918 + loopback |
-| Access management | `CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=0` |
+| TLS | TLS 1.2+ (`verificationMode=relaxed`, agent presents a client cert) |
+| Access management | users.xml only (`CLICKHOUSE_SKIP_USER_SETUP=1`) |
 | Container | `no-new-privileges`; `init`; systemd `Restart=always`; 60s stop grace |
 
 ## Related jobs

@@ -1,13 +1,32 @@
 <clickhouse>
     <users>
+        <!-- kive server observe.conf auto-DSN logs in as default from the
+             control host, so trusted observer IPs (metrics_acl_extra_ips) are allowed. -->
         <default>
+            <password>{{ getSecret "clickhouse_password" }}</password>
             <networks>
                 <ip>::1</ip>
                 <ip>127.0.0.0/8</ip>
-                <ip>10.0.0.0/8</ip>
-                <ip>172.16.0.0/12</ip>
-                <ip>192.168.0.0/16</ip>
+{{- range $ip := split (getOptional "vars/bucket" "metrics_acl_extra_ips") "," }}
+{{- if trim $ip }}
+                <ip>{{ trim $ip }}</ip>
+{{- end }}
+{{- end }}
             </networks>
         </default>
+        <kive_agent>
+            <password>{{ getSecret "clickhouse_password" }}</password>
+            <networks>
+                <ip>::1</ip>
+                <ip>127.0.0.0/8</ip>
+{{- range $ip := split (get "kive/worker" "worker_workers") "," }}
+{{- if trim $ip }}
+                <ip>{{ trim $ip }}</ip>
+{{- end }}
+{{- end }}
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+        </kive_agent>
     </users>
 </clickhouse>

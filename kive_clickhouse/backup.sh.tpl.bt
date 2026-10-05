@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# ClickHouse BACKUP of database kive onto the local backups disk.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+HTTPS_PORT="{{ get "kive/bucket" "[[job_name]]_port_https" }}"
+NAME="[[bucket_id]]-[[job_name]]"
+if [ -z "${NAME}" ]; then
+  echo "clickhouse container not running" >&2
+  exit 1
+fi
+stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+podman exec "${NAME}" clickhouse-client \
+  --host 127.0.0.1 \
+  --port "${HTTPS_PORT}" \
+  --secure \
+  --accept-invalid-certificate \
+  --user kive_agent \
+  --password '{{ getSecret "clickhouse_password" }}' \
+  --query "BACKUP DATABASE kive TO Disk('backups', 'kive-${stamp}')"
+echo "backup ok Disk('backups', 'kive-${stamp}')"

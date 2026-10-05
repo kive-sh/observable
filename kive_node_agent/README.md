@@ -2,14 +2,13 @@
 
 Per-worker agent that tails allowlisted Docker containers, inserts logs into
 ClickHouse (`kive.logs`), and exposes Coroot-compatible host/container metrics
-on `/metrics`.
+on `/metrics`. It demands ClickHouse only — not ZooKeeper, Postgres, or HAProxy.
 
-**Version:** 1.0.0
+**Version:** 1.1.0
 
-Image: `<image_registry>/kive_node_agent:latest`. Published by
-[github.com/kive-sh/kive_node_agent](https://github.com/kive-sh/kive_node_agent)
-on pushes to `main` and version tags. Set `image_registry` in
-`workspace/bucket.conf` (defaults to `ghcr.io/kive-sh`).
+Image: `<image_registry>/kive_node_agent:latest` (tag `1.1.0` is not
+published). Set `image_registry` in `workspace/bucket.conf` (defaults to
+`ghcr.io/kive-sh`).
 
 ```bash
 podman pull ghcr.io/kive-sh/kive_node_agent:latest
@@ -38,6 +37,7 @@ kive job create kive_node_agent --job-template=kive_node_agent
 | Setting | Value |
 |---------|-------|
 | Selectors | `worker` (all workers) |
+| `max_concurrent_starts` | 0 (all new allocations at once) |
 | `max_concurrent_restarts` | 3 |
 | Memory | `256 mb` (fixed) |
 | Recommended reservation | `256 mb`, `600 mhz` |
@@ -137,7 +137,9 @@ Expect `kive_node_agent_container_metrics_up 1` and `container_resources_*` for
 each allowlisted job container when cgroup discovery is working. Network panels
 need `node_net_*` counters on filtered host interfaces (`eth*`, `ens*`, `enp*`,
 `bond*`, `br*`, …). After changing the agent image, redeploy; `kube.yml` sets
-`imagePullPolicy: Always` so workers pick up `ghcr.io/kive-sh/kive_node_agent:latest`.
+`imagePullPolicy: IfNotPresent` with tag `1.1.0` (rebuild/push that tag to
+roll a new agent). The Podman socket is mounted read-only; the API is not —
+a compromised agent is equivalent to host runtime access.
 
 Query recent logs in ClickHouse:
 

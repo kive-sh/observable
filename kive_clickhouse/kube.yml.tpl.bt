@@ -11,14 +11,18 @@
 {{- $chHttps := get "kive/bucket" "[[job_name]]_port_https" -}}
 {{- $chMetrics := get "kive/bucket" "[[job_name]]_port_metrics" -}}
 {{- $resMem := max 512 (div $chMem 2) -}}
+{{- $image := "docker.io/library/clickhouse:26.8" -}}
 apiVersion: v1
 kind: Pod
 metadata:
-  name: [[bucket_id]]-kive-clickhouse
+  name: [[bucket_id]]-[[job_name]]-pod
   labels:
     kive.bucket: "{{ .BucketID }}"
     kive.job: "{{ .Job }}"
     kive.allocation: "{{ .AllocationID }}"
+  annotations:
+    io.podman.annotations.init/[[bucket_id]]-[[job_name]]: "true"
+    io.podman.annotations.pids-limit/[[bucket_id]]-[[job_name]]: "4096"
 spec:
   # Bind on the host. hostPort+CNI is DNAT'd onto podman1, then dropped by
   # Docker's FORWARD policy on this worker.
@@ -34,20 +38,25 @@ spec:
   restartPolicy: Always
   terminationGracePeriodSeconds: 60
   containers:
-    - name: kive-clickhouse
-      image: docker.io/library/clickhouse:26.8
-      imagePullPolicy: Always
+    - name: [[bucket_id]]-[[job_name]]
+      image: {{ $image }}
+      imagePullPolicy: IfNotPresent
       env:
-        - name: CLICKHOUSE_USER
-          value: default
-        - name: CLICKHOUSE_PASSWORD
-          value: {{ printf "%q" (getSecret "clickhouse_password") }}
-        - name: CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT
-          value: "0"
+        - name: CLICKHOUSE_SKIP_USER_SETUP
+          value: "1"
         - name: CLICKHOUSE_WATCHDOG_ENABLE
           value: "0"
+        # Official image entrypoint chowns /var/lib/clickhouse as root. This
+        # pod drops CAP_CHOWN, so run as the image's clickhouse user (101)
+        # and skip that chown. Host Makefile already chowns the data dir.
+        - name: CLICKHOUSE_DO_NOT_CHOWN
+          value: "1"
       securityContext:
+        runAsUser: 101
+        runAsGroup: 101
         allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
       resources:
         limits:
           memory: {{ $chMem }}Mi
@@ -61,14 +70,19 @@ spec:
         - name: metrics
           containerPort: {{ $chMetrics }}
           protocol: TCP
+      # /ping on the query listener: cheap and not logged per request. Reading
+      # /metrics through `head -c 1` reset the socket and logged Code 210.
       livenessProbe:
         exec:
           command:
-            - /bin/sh
-            - -c
-            - wget -qO- http://127.0.0.1:{{ $chMetrics }}/metrics | head -c 1 | grep -q .
+            - wget
+            - -q
+            - -O
+            - /dev/null
+            - --no-check-certificate
+            - https://127.0.0.1:{{ $chHttps }}/ping
         initialDelaySeconds: 20
-        periodSeconds: 5
+        periodSeconds: 10
         timeoutSeconds: 3
         failureThreshold: 30
       volumeMounts:
@@ -106,6 +120,9 @@ spec:
           readOnly: true
         - name: prometheus
           mountPath: /etc/clickhouse-server/config.d/prometheus.xml
+          readOnly: true
+        - name: backups
+          mountPath: /etc/clickhouse-server/config.d/backups.xml
           readOnly: true
   volumes:
     - name: data
@@ -155,4 +172,8 @@ spec:
     - name: prometheus
       hostPath:
         path: {{ .JobPath }}/clickhouse-prometheus.xml
+        type: File
+    - name: backups
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-backups.xml
         type: File

@@ -6,6 +6,7 @@ on:
     tags: ["v*"]
     paths:
       - "kive_prometheus/_build/**"
+      - "kive_clickhouse/_build/**"
       - "otel_collector/_build/**"
       - "coroot_node_agent/_build/**"
       - ".github/workflows/docker.yml"
@@ -13,6 +14,7 @@ on:
     branches: [main]
     paths:
       - "kive_prometheus/_build/**"
+      - "kive_clickhouse/_build/**"
       - "otel_collector/_build/**"
       - "coroot_node_agent/_build/**"
       - ".github/workflows/docker.yml"
@@ -35,6 +37,8 @@ jobs:
         include:
           - name: prometheus
             context: kive_prometheus/_build
+          - name: clickhouse
+            context: kive_clickhouse/_build
           - name: otel_collector
             context: otel_collector/_build
           - name: coroot_node_agent
