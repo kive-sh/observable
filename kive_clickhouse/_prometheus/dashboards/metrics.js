@@ -26,10 +26,11 @@ export function upExpr(job) {
 }
 
 export function diskFreePctExpr(job) {
+  const j = jobSel(job);
   return `(
-    ClickHouseAsyncMetrics_FilesystemMainPathAvailableBytes{${jobSel(job)}}
-    / ClickHouseAsyncMetrics_FilesystemMainPathTotalBytes{${jobSel(job)}}
-  ) * 100`;
+    ClickHouseAsyncMetrics_FilesystemMainPathAvailableBytes{${j}}
+    / ClickHouseAsyncMetrics_FilesystemMainPathTotalBytes{${j}}
+  ) * 100 and ClickHouseAsyncMetrics_FilesystemMainPathTotalBytes{${j}} > 0`;
 }
 
 export function memoryPctExpr(job) {
