@@ -1,8 +1,19 @@
+{{- $backup := lower (trim (getOptional "vars/bucket/job/[[job_name]]" "backup")) -}}
+{{- if and (ne $backup "") (ne $backup "true") (ne $backup "false") -}}
+{{- get "vars/bucket/job/[[job_name]]" (printf "backup_must_be_true_or_false_not_%s" $backup) -}}
+{{- end -}}
+{{- if eq $backup "false" -}}
+#!/bin/bash
+echo "backup skipped: backup is false"
+if [ -x ./backup-status.sh ]; then ./backup-status.sh || true; fi
+exit 0
+{{- else -}}
 #!/usr/bin/env bash
 # ClickHouse BACKUP of database kive onto the local backups disk.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+trap '"${SCRIPT_DIR}/backup-status.sh" || true' EXIT
 HTTPS_PORT="{{ get "kive/bucket" "[[job_name]]_port_https" }}"
 NAME="[[bucket_id]]-[[job_name]]"
 if [ -z "${NAME}" ]; then
@@ -19,3 +30,4 @@ podman exec "${NAME}" clickhouse-client \
   --password '{{ getSecret "clickhouse_password" }}' \
   --query "BACKUP DATABASE kive TO Disk('backups', 'kive-${stamp}')"
 echo "backup ok Disk('backups', 'kive-${stamp}')"
+{{- end -}}

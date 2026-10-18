@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""pre_deploy: refuse agent deploy if the ClickHouse job has no workers.
+"""pre_deploy and cli: refuse agent deploy if the ClickHouse job has no workers.
 
 The ClickHouse job name is configurable via [kive_node_agent] clickhouse_job
 in bucket.jobs.conf (default kive_clickhouse); keep it in sync with job.conf

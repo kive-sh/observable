@@ -1,4 +1,4 @@
-.PHONY: start stop restart status fix-data-perms fix-certs-perms require-systemd install-unit metrics-acl install-backup-timer backup
+.PHONY: start stop restart reload status fix-data-perms fix-certs-perms require-systemd install-unit metrics-acl install-backup-timer backup
 
 PREFIX := [[bucket_id]]
 KUBE_SRC := $(firstword $(wildcard *.kube))
@@ -75,6 +75,8 @@ metrics-acl:
 
 install-backup-timer: require-systemd
 	@test -f ./backup.sh && test -f ./backup.service && test -f ./backup.timer || { echo "missing backup.sh/.service/.timer" >&2; exit 1; }
+	@test -f ./backup-status.sh && test -f ./backup-status.service && test -f ./backup-status.timer && test -f ./backup-prom.sh || { echo "missing backup-status.sh/.service/.timer or backup-prom.sh" >&2; exit 1; }
+	@test -f ./backup-metrics.sh && test -f ./backup-metrics.socket && test -f ./backup-metrics@.service || { echo "missing backup-metrics.sh/.socket/.service" >&2; exit 1; }
 	@for t in /etc/systemd/system/*-[[job_name]]-backup.timer; do \
 		[ -e "$$t" ] || continue; \
 		base=$$(basename "$$t" .timer); \
@@ -85,11 +87,17 @@ install-backup-timer: require-systemd
 		systemctl disable --now "$$base.timer" >/dev/null 2>&1 || true; \
 		rm -f "$$t" "/etc/systemd/system/$$base.service"; \
 	done
-	chmod 0755 ./backup.sh
+	chmod 0755 ./backup.sh ./backup-status.sh ./backup-metrics.sh ./backup-prom.sh
 	cp ./backup.service /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.service
 	cp ./backup.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.timer
+	cp ./backup-status.service /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.service
+	cp ./backup-status.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.timer
+	cp ./backup-metrics.socket /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics.socket
+	cp ./backup-metrics@.service /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics@.service
 	systemctl daemon-reload
 	systemctl enable --now $(PREFIX)-[[job_name]]-backup.timer
+	systemctl enable --now $(PREFIX)-[[job_name]]-backup-status.timer
+	systemctl enable --now $(PREFIX)-[[job_name]]-backup-metrics.socket
 
 backup: require-systemd
 	chmod 0755 ./backup.sh
@@ -103,7 +111,12 @@ start: fix-data-perms fix-certs-perms metrics-acl install-unit install-backup-ti
 stop: require-systemd
 	@systemctl disable --now $(PREFIX)-[[job_name]]-backup.timer >/dev/null 2>&1 || true
 	@systemctl stop $(PREFIX)-[[job_name]]-backup.service >/dev/null 2>&1 || true
-	@rm -f /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.service
+	@systemctl disable --now $(PREFIX)-[[job_name]]-backup-status.timer >/dev/null 2>&1 || true
+	@systemctl stop $(PREFIX)-[[job_name]]-backup-status.service >/dev/null 2>&1 || true
+	@systemctl disable --now $(PREFIX)-[[job_name]]-backup-metrics.socket >/dev/null 2>&1 || true
+	@rm -f /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.service \
+		/etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.service \
+		/etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics.socket /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics@.service
 	@case "$$(systemctl show -p ActiveState --value "$(UNIT)")" in \
 		inactive|failed|"") ;; \
 		*) systemctl stop "$(UNIT)" ;; \
@@ -115,6 +128,33 @@ stop: require-systemd
 		set -a; . ./metrics-acl.env; set +a; \
 		nft delete table inet "$$METRICS_ACL_TABLE" >/dev/null 2>&1 || true; \
 	fi
+
+# Cert-only deploy. Re-open TLS by path. Do not restart the unit.
+reload: fix-certs-perms
+	@state=$$(systemctl show -p ActiveState --value "$(UNIT)" 2>/dev/null || true); \
+	[ "$$state" = active ] || { echo "reload: $(UNIT) is not active ($${state:-missing})" >&2; exit 1; }; \
+	command -v openssl >/dev/null || { echo "reload: openssl is required" >&2; exit 1; }; \
+	command -v podman >/dev/null || { echo "reload: podman is required" >&2; exit 1; }; \
+	port=$$(sed -n 's/.*<https_port>\([0-9][0-9]*\)<\/https_port>.*/\1/p' clickhouse-ports.xml | head -1); \
+	pass=$$(sed -n 's/.*<password>\([^<]*\)<\/password>.*/\1/p' clickhouse-users.xml | head -1); \
+	[ -n "$$port" ] && [ -n "$$pass" ] || { echo "reload: missing https port or password" >&2; exit 1; }; \
+	podman exec "$(PREFIX)-[[job_name]]" clickhouse-client \
+		--host 127.0.0.1 --port "$$port" --secure --accept-invalid-certificate \
+		--user default --password "$$pass" --query "SYSTEM RELOAD CONFIG" \
+		|| { echo "reload: SYSTEM RELOAD CONFIG failed" >&2; exit 1; }; \
+	want=$$(openssl x509 -in ./certs/server.crt -noout -fingerprint -sha256 | awk -F= '{print $$2}'); \
+	i=0; \
+	while [ "$$i" -lt 30 ]; do \
+		got=$$(openssl s_client -connect "127.0.0.1:$$port" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | awk -F= '{print $$2}'); \
+		if [ -n "$$got" ] && [ "$$got" = "$$want" ]; then \
+			echo "reload: clickhouse presents the new server certificate"; \
+			exit 0; \
+		fi; \
+		i=$$((i + 1)); \
+		sleep 1; \
+	done; \
+	echo "reload: clickhouse certificate does not match ./certs/server.crt" >&2; \
+	exit 1
 
 restart: start
 

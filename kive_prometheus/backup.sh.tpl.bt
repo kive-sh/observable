@@ -1,8 +1,19 @@
+{{- $backup := lower (trim (getOptional "vars/bucket/job/[[job_name]]" "backup")) -}}
+{{- if and (ne $backup "") (ne $backup "true") (ne $backup "false") -}}
+{{- get "vars/bucket/job/[[job_name]]" (printf "backup_must_be_true_or_false_not_%s" $backup) -}}
+{{- end -}}
+{{- if eq $backup "false" -}}
+#!/bin/bash
+echo "backup skipped: backup is false"
+if [ -x ./backup-status.sh ]; then ./backup-status.sh || true; fi
+exit 0
+{{- else -}}
 #!/usr/bin/env bash
 # Prometheus admin API TSDB snapshot, then copy out of the live volume.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+trap '"${SCRIPT_DIR}/backup-status.sh" || true' EXIT
 PORT="{{ get "kive/bucket" "[[job_name]]_port_http" }}"
 USER="{{ getSecret "admin_username" }}"
 PASS_FILE="${SCRIPT_DIR}/admin_password"
@@ -30,3 +41,4 @@ cp -a "${src}" "${DEST}/snapshot-${stamp}"
 # Keep the last 3 copies on the job volume.
 ls -1dt "${DEST}"/snapshot-* 2>/dev/null | tail -n +4 | xargs -r rm -rf
 echo "snapshot ok ${DEST}/snapshot-${stamp}"
+{{- end -}}

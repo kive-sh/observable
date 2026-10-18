@@ -1,4 +1,4 @@
-.PHONY: start stop restart status fix-data-perms fix-certs-perms tune-host require-systemd install-unit install-backup-timer backup
+.PHONY: start stop restart status fix-data-perms fix-certs-perms tune-host require-systemd install-unit metrics-acl install-backup-timer backup
 
 PREFIX := [[bucket_id]]
 KUBE_SRC := $(firstword $(wildcard *.kube))
@@ -31,11 +31,13 @@ fix-certs-perms:
 		test -f "$$file" || { echo "missing required certificate: $$file" >&2; exit 1; }; \
 	done
 	@test -f ./admin_password || { echo "missing ./admin_password" >&2; exit 1; }
+	@test -f ./admin_password.sha256 || { echo "missing ./admin_password.sha256" >&2; exit 1; }
 	@test -f ./web.config.yml || { echo "missing ./web.config.yml" >&2; exit 1; }
 	@test -f ./prometheus.yml || { echo "missing ./prometheus.yml" >&2; exit 1; }
 	chmod 0755 ./certs
 	chmod 0644 ./certs/server.crt ./certs/ca-trust.crt ./prometheus.yml
-	chmod 0600 ./certs/server.key ./admin_password ./web.config.yml
+	chmod 0600 ./certs/server.key ./admin_password ./admin_password.sha256 ./web.config.yml
+	chown root:root ./admin_password.sha256
 	chown $(PROM_UID):$(PROM_GID) ./certs/server.crt ./certs/server.key ./certs/ca-trust.crt \
 		./web.config.yml ./prometheus.yml ./admin_password
 	@if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
@@ -80,8 +82,14 @@ install-unit: require-systemd
 	cp "$(KUBE_SRC)" "$(KUBE_DST)"
 	systemctl daemon-reload
 
+metrics-acl:
+	@chmod 0755 ./metrics-acl.sh
+	@if [ -f ./metrics-acl.env ]; then set -a; . ./metrics-acl.env; set +a; ./metrics-acl.sh; fi
+
 install-backup-timer: require-systemd
 	@test -f ./backup.sh && test -f ./backup.service && test -f ./backup.timer || { echo "missing backup.sh/.service/.timer" >&2; exit 1; }
+	@test -f ./backup-status.sh && test -f ./backup-status.service && test -f ./backup-status.timer && test -f ./backup-prom.sh || { echo "missing backup-status.sh/.service/.timer or backup-prom.sh" >&2; exit 1; }
+	@test -f ./backup-metrics.sh && test -f ./backup-metrics.socket && test -f ./backup-metrics@.service || { echo "missing backup-metrics.sh/.socket/.service" >&2; exit 1; }
 	@for t in /etc/systemd/system/*-[[job_name]]-backup.timer; do \
 		[ -e "$$t" ] || continue; \
 		base=$$(basename "$$t" .timer); \
@@ -92,11 +100,17 @@ install-backup-timer: require-systemd
 		systemctl disable --now "$$base.timer" >/dev/null 2>&1 || true; \
 		rm -f "$$t" "/etc/systemd/system/$$base.service"; \
 	done
-	chmod 0755 ./backup.sh
+	chmod 0755 ./backup.sh ./backup-status.sh ./backup-metrics.sh ./backup-prom.sh
 	cp ./backup.service /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.service
 	cp ./backup.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.timer
+	cp ./backup-status.service /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.service
+	cp ./backup-status.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.timer
+	cp ./backup-metrics.socket /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics.socket
+	cp ./backup-metrics@.service /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics@.service
 	systemctl daemon-reload
 	systemctl enable --now $(PREFIX)-[[job_name]]-backup.timer
+	systemctl enable --now $(PREFIX)-[[job_name]]-backup-status.timer
+	systemctl enable --now $(PREFIX)-[[job_name]]-backup-metrics.socket
 
 backup: require-systemd
 	chmod 0755 ./backup.sh
@@ -104,7 +118,7 @@ backup: require-systemd
 
 # Always restart: deploy rsync can replace ./data or ./certs under a
 # running container, leaving mounts on deleted inodes (`…//deleted`).
-start: tune-host fix-data-perms fix-certs-perms install-unit install-backup-timer
+start: tune-host fix-data-perms fix-certs-perms metrics-acl install-unit install-backup-timer
 	systemctl restart "$(UNIT)" || { journalctl -u "$(UNIT)" -n 80 --no-pager >&2; exit 1; }
 
 # Kive deletes this directory right after stop on job removal, so stop must
@@ -112,7 +126,12 @@ start: tune-host fix-data-perms fix-certs-perms install-unit install-backup-time
 stop: require-systemd
 	@systemctl disable --now $(PREFIX)-[[job_name]]-backup.timer >/dev/null 2>&1 || true
 	@systemctl stop $(PREFIX)-[[job_name]]-backup.service >/dev/null 2>&1 || true
-	@rm -f /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.service
+	@systemctl disable --now $(PREFIX)-[[job_name]]-backup-status.timer >/dev/null 2>&1 || true
+	@systemctl stop $(PREFIX)-[[job_name]]-backup-status.service >/dev/null 2>&1 || true
+	@systemctl disable --now $(PREFIX)-[[job_name]]-backup-metrics.socket >/dev/null 2>&1 || true
+	@rm -f /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.service \
+		/etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.service \
+		/etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics.socket /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics@.service
 	@case "$$(systemctl show -p ActiveState --value "$(UNIT)")" in \
 		inactive|failed|"") ;; \
 		*) systemctl stop "$(UNIT)" ;; \
@@ -120,6 +139,10 @@ stop: require-systemd
 	@rm -f "$(KUBE_DST)"
 	@systemctl daemon-reload
 	@systemctl reset-failed "$(UNIT)" >/dev/null 2>&1 || true
+	@if [ -f ./metrics-acl.env ] && command -v nft >/dev/null 2>&1; then \
+		set -a; . ./metrics-acl.env; set +a; \
+		nft delete table inet "$$METRICS_ACL_TABLE" >/dev/null 2>&1 || true; \
+	fi
 
 restart: start
 

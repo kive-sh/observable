@@ -3,6 +3,9 @@
 
 from __future__ import annotations
 
+import hashlib
+import os
+
 import kive
 
 
@@ -28,6 +31,25 @@ def get_job_secret(key: str) -> str | None:
 
 def put_job_secret(key: str, value: str) -> None:
     kive.put_job_secret(key, value).raise_for_status()
+
+
+def delete_job_secret(key: str) -> None:
+    response = kive.delete_job_secret(key)
+    if response.status_code in (200, 204, 404):
+        return
+    response.raise_for_status()
+
+
+def password_sha256(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def rotate_flag() -> str:
+    return (get_job_secret("rotate_password") or "").strip()
+
+
+def deploy_dry_run() -> bool:
+    return os.environ.get("KIVE_DEPLOY_DRY_RUN") == "1"
 
 
 def admin_username() -> str:

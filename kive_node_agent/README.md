@@ -93,7 +93,11 @@ Hooks:
 | Hook | When | Description |
 |------|------|-------------|
 | `hook_ensure_secrets` | post_build | Copy `clickhouse_password` from upstream |
-| `hook_plan_order` | pre_deploy | Fail if ClickHouse job has no workers |
+| `hook_plan_order` | pre_deploy, cli | Fail if ClickHouse job has no workers |
+
+```bash
+kive hooks hook_plan_order kive_node_agent
+```
 
 ## Key files
 
@@ -111,6 +115,10 @@ Hooks:
 Redeploy Prometheus after changing `_prometheus/alerts` or scrape templates.
 
 ## Deploy
+
+`deployment_priority(1)` ranks this job, ClickHouse, and Prometheus ahead of
+kits that leave the field at the default `0`. This job demands ClickHouse, so
+ClickHouse still deploys first.
 
 Workers start this job with systemd via a Quadlet `.kube` file (`make start`
 installs `/etc/containers/systemd/<bucket_id>-kive_node_agent.kube` and

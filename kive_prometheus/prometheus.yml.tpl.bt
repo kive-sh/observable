@@ -20,6 +20,16 @@ scrape_configs:
         labels:
           kive_job: [[job_name]]
 
+  - job_name: [[job_name]]_backup
+    metrics_path: /metrics
+    scheme: http
+    scrape_timeout: 10s
+    static_configs:
+      - targets: ['{{ .WorkerIP }}:{{ get "kive/bucket" "[[job_name]]_port_backup" }}']
+        labels:
+          kive_job: [[job_name]]
+          kive_component: backup
+
 {{ scrapeConfigs }}
 
 {{ ruleFiles }}

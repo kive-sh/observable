@@ -1,8 +1,8 @@
 # kive_prometheus
 
-Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, evaluates alert rules, and accepts remote write over an authenticated HTTPS endpoint. It does not demand ZooKeeper, Postgres, or HAProxy — deploy it with the rest of observe at any time.
+Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, evaluates alert rules, and accepts remote write over an authenticated HTTPS endpoint. It does not demand ZooKeeper, Postgres, or HAProxy. `deployment_priority(1)` ranks this job, ClickHouse, and the node agent before every default-priority job (`0`); ClickHouse still deploys before the node agent because the agent demands it.
 
-**Version:** 1.3.0
+**Version:** 1.4.1
 
 Image: `<image_registry>/prometheus:2.55.1-golden1` (runs as uid 65534).
 `latest` is published as a convenience alias but is not used for deployment.
@@ -47,6 +47,7 @@ the same change.
 | **restart / grace** | Survive host restarts; clean stop | systemd `Restart=always`, `init`, 60s stop grace; `make stop` uses `systemctl disable --now` |
 | **Health** | SSH unit liveness + TCP listener + authenticated HTTPS `/-/healthy` | `systemctl is-active`; TCP probe; `hook_health_check` via `kive.http_request` (bucket CA + basic auth) |
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
+| **Backups** | Daily TSDB snapshot copy | `./data/backups/snapshot-*`, three kept. Alert when the newest copy is gone or older than 30 hours |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden1` |
 | **Host OS** | Prometheus-only FD ceilings; THP off on unit start | `tune-host.sh` on `make start`/`restart`; Quadlet `ExecStartPre` writes THP `never` |
 
@@ -157,7 +158,8 @@ No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs.
 
 | Hook | When | Description |
 |------|------|-------------|
-| `hook_ensure_secrets` | post_build | admin username/password + bcrypt hash |
+| `hook_ensure_secrets` | post_build, pre_deploy, post_deploy | admin username/password; stage a new bcrypt when `rotate_password` is set |
+| `hook_rotate_password` | cli | Set `rotate_password=requested` for the next deploy |
 | `hook_health_check` | readiness | HTTPS `/-/healthy` via `kive.http_request` (bucket CA + basic auth) |
 
 Manifest liveness is SSH `systemctl list-units` for an active `*-[[job_name]].service`
@@ -175,13 +177,28 @@ gate because `/-/healthy` requires basic auth and kive-issued TLS.
 | `prometheus.yml.tpl.bt` | Self-scrape (`kive_job` label) + global scrape caps + `{{ scrapeConfigs }}` / `{{ ruleFiles }}` |
 | `web.config.yml.tpl` | TLS server certificate and basic auth users |
 | `tune-host.sh` | Prometheus-only host FD ceilings; removes leftover `kive-prometheus-thp.service` |
-| `_prometheus/` | Self-alerts (availability, TSDB pressure, WAL/compaction), Observe `health.js` plugin, runbooks |
+| `_prometheus/` | Self-alerts (availability, TSDB pressure, WAL/compaction, missing backup), Observe `health.js` plugin, runbooks |
 
 After changing any job’s `_prometheus/alerts` or `scrape.yaml.tpl`, rebuild and
 redeploy **this** Prometheus job so `{{ scrapeConfigs }}` / `{{ ruleFiles }}`
 regenerate.
 
+## Backups
+
+`backup("true")` is the default. `backup("false")` in the bucket job block skips the backup and writes `kive_backup_expected 0`.
+
+A daily timer copies a TSDB admin snapshot into `./data/backups` and keeps
+three copies. A 15-minute timer writes `./logs/backup.prom`. This job scrapes
+its own `<job>_port_backup` and warns when the newest copy is gone or older
+than 30 hours. The port is plain HTTP behind nft `kive_metrics_<job>`. The
+HTTPS UI is not on that table. `make backup` takes one now. `make stop`
+removes the timer, the status timer, and the metrics socket.
+
 ## Deploy
+
+`deployment_priority(1)` ranks this job ahead of kits that leave the field at
+the default `0`. ClickHouse and the node agent use the same priority; the
+agent’s demand on ClickHouse still places ClickHouse first.
 
 Workers start this job with systemd via a Quadlet `.kube` file (`make start`
 installs `/etc/containers/systemd/<bucket_id>-kive_prometheus.kube` and restarts

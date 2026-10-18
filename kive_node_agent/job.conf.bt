@@ -1,4 +1,5 @@
 version("1.1.0")
+deployment_priority(1)
 description("Kive node agent — Docker log shipping to ClickHouse and Coroot-compatible metrics")
 selectors("worker")
 max_concurrent_starts(0)
@@ -45,7 +46,7 @@ hook hook_ensure_secrets {
   };
 }
 hook hook_plan_order {
-  executed_on("pre_deploy")
+  executed_on("pre_deploy", "cli")
   # Static DSL: cannot read bucket.jobs.conf. Keep in sync with
   # [kive_node_agent] clickhouse_job (default "kive_clickhouse").
   demands {

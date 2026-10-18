@@ -1,4 +1,6 @@
-version("1.1.0")
+version("1.2.1")
+deployment_priority(1)
+reload_globs("certs/**")
 description("Dedicated ClickHouse for kive_node_agent logs (kive.logs)")
 selectors("[[job_name]]")
 max_concurrent_restarts(1)
@@ -9,6 +11,7 @@ resources {
   ports {
     [[job_name]]_port_https { protocol("https"); };
     [[job_name]]_port_metrics { protocol("http"); };
+    [[job_name]]_port_backup { protocol("http"); };
   };
 };
 health_check {
@@ -40,4 +43,7 @@ certs {
 };
 hook hook_ensure_secrets {
   executed_on("post_build")
+}
+hook hook_list_backups {
+  executed_on("cli")
 }
