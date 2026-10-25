@@ -65,13 +65,14 @@ The observer must degrade before the workload it watches:
 | Container scope | `--container-allowlist=^/docker/<bucket_id>-` | Only this bucket's containers |
 | Security | `read_only`, `cap_drop: ALL`, `no-new-privileges` | Hardened observer |
 
-```toml
-[kive_node_agent]
-cpu = "600 mhz"
-memory = "256 mb"
-clickhouse_job = "kive_clickhouse"
-clickhouse_database = "kive"   # keep in sync with [kive_clickhouse]
-clickhouse_ttl = ""            # keep in sync with [kive_clickhouse]
+```text
+job kive_node_agent {
+  cpu("600 mhz");
+  memory("256 mb");
+  clickhouse_job("kive_clickhouse");
+  clickhouse_database("kive");   # keep in sync with job kive_clickhouse
+  clickhouse_ttl("");            # keep in sync with job kive_clickhouse
+}
 ```
 
 ## ClickHouse wiring

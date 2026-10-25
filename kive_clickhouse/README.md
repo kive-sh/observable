@@ -37,10 +37,11 @@ kive job create kive_clickhouse --job-template=kive_clickhouse
 The whole reservation is ClickHouse — no collector split. CPU uses shares
 only (no CFS quota).
 
-```toml
-[kive_clickhouse]
-cpu = "1200 mhz"
-memory = "2048 mb"    # available to ClickHouse (OS already excluded)
+```text
+job kive_clickhouse {
+  cpu("1200 mhz");
+  memory("2048 mb");    # available to ClickHouse (OS already excluded)
+}
 ```
 
 At `2048 mb`: cgroup limit 2048m, `max_server_memory_usage` ~1638m (80%),
@@ -75,8 +76,8 @@ the unit when anything else changes.
 | `clickhouse-*.xml.tpl.bt` | HTTPS-only listeners, memory caps, kive_agent ACL |
 | `_prometheus/scrape.yaml.tpl` | `/metrics` on `_port_metrics` |
 | `_prometheus/alerts/alerts.yaml.bt` | Availability, capacity, missing backup |
-| `_hooks/hook_ensure_secrets.py` | Generate `clickhouse_password` |
-| `_hooks/hook_list_backups.py` | List `kive-*` backup directories on every worker |
+| `_hooks/hook_ensure_secrets/hook.wasm` | Generate `clickhouse_password` |
+| `_hooks/hook_list_backups/hook.wasm` | List `kive-*` backup directories on every worker |
 
 ## Hooks
 

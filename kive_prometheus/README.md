@@ -28,7 +28,7 @@ the same change.
 
 | Area | What | Source / formula |
 |------|------|------------------|
-| **Memory budget** | Cgroup hard/soft from RAM available to Prometheus `$M` | `[kive_prometheus] memory` in `bucket.jobs.conf` → KV `memory` (MB). OS/coroot are already excluded |
+| **Memory budget** | Cgroup hard/soft from RAM available to Prometheus `$M` | `job kive_prometheus { memory(...) }` in `bucket.jobs.conf` → KV `memory` (MB). OS/coroot are already excluded |
 | **CPU** | Priority from reservation; uncapped | `cpu_shares = clamp(2, 262144, mhz)`. No `cpu_quota` / `cpu_period`; no `GOMAXPROCS` |
 | **mem_limit** | Hard cgroup ceil | `$M` (= KV `memory`) |
 | **memswap_limit** | Equal to `mem_limit` (no swap) | same `$M` — forces GC instead of swapping past GOMEMLIMIT |
@@ -45,13 +45,13 @@ the same change.
 | **web connections** | Cap inbound UI/API/remote-write | `--web.max-connections=128` |
 | **Agent logs** | journal via the systemd unit | Prevent container logs filling worker disks |
 | **restart / grace** | Survive host restarts; clean stop | systemd `Restart=always`, `init`, 60s stop grace; `make stop` uses `systemctl disable --now` |
-| **Health** | SSH unit liveness + TCP listener + authenticated HTTPS `/-/healthy` | `systemctl is-active`; TCP probe; `hook_health_check` via `kive.http_request` (bucket CA + basic auth) |
+| **Health** | SSH unit liveness + TCP listener + authenticated HTTPS `/-/healthy` | `systemctl is-active`; TCP probe; `hook_health_check` via `kivewasm` `HTTPRequest` (bucket CA + basic auth) |
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
 | **Backups** | Daily TSDB snapshot copy | `./data/backups/snapshot-*`, three kept. Alert when the newest copy is gone or older than 30 hours |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden1` |
 | **Host OS** | Prometheus-only FD ceilings; THP off on unit start | `tune-host.sh` on `make start`/`restart`; Quadlet `ExecStartPre` writes THP `never` |
 
-**Recommended reservation** — `[kive_prometheus] memory` is the RAM **available to
+**Recommended reservation** — `job kive_prometheus { memory(...) }` is the RAM **available to
 Prometheus**, not whole VM RAM (OS/coroot are already excluded). Both
 **memory** and **cpu** come from kive (`bucket.jobs.conf` → build →
 `kive/job/kive_prometheus/{memory,cpu}`). `cpu` sets unit `--cpu-shares =
@@ -60,10 +60,11 @@ quota or `GOMAXPROCS`. Do not hardcode
 memory limits in the unit outside that KV value. This job does **not**
 subtract a host slice from `$M`.
 
-```toml
-[kive_prometheus]
-memory = "2048 mb"    # available to Prometheus, not whole VM
-cpu = "2400 mhz"
+```text
+job kive_prometheus {
+  memory("2048 mb");    # available to Prometheus, not whole VM
+  cpu("2400 mhz");
+}
 ```
 
 `memory` must sit within manifest bounds (`1024 mb`–`2048 mb`). The floor is
@@ -94,8 +95,13 @@ confirm the host actually has that much free under `./data/prometheus`.
 | Port | `<job>_port_http` (legacy key; HTTPS protocol) |
 | `max_concurrent_restarts` | **1** |
 
-```json
-{ "host": "10.0.0.5", "labels": ["kive_prometheus"], "memory": "16 gb", "cpu": "12 ghz" }
+```text
+worker {
+  host("10.0.0.5");
+  labels("kive_prometheus");
+  memory("16 gb");
+  cpu("12 ghz");
+}
 ```
 
 ### Container
@@ -160,7 +166,7 @@ No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs.
 |------|------|-------------|
 | `hook_ensure_secrets` | post_build, pre_deploy, post_deploy | admin username/password; stage a new bcrypt when `rotate_password` is set |
 | `hook_rotate_password` | cli | Set `rotate_password=requested` for the next deploy |
-| `hook_health_check` | readiness | HTTPS `/-/healthy` via `kive.http_request` (bucket CA + basic auth) |
+| `hook_health_check` | readiness | HTTPS `/-/healthy` via `kivewasm` `HTTPRequest` (bucket CA + basic auth) |
 
 Manifest liveness is SSH `systemctl list-units` for an active `*-[[job_name]].service`
 (do not prefix `[[bucket_id]]` in `job.conf.bt`: health_check transpiles without
