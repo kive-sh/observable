@@ -134,13 +134,11 @@ reload: fix-certs-perms
 	@state=$$(systemctl show -p ActiveState --value "$(UNIT)" 2>/dev/null || true); \
 	[ "$$state" = active ] || { echo "reload: $(UNIT) is not active ($${state:-missing})" >&2; exit 1; }; \
 	command -v openssl >/dev/null || { echo "reload: openssl is required" >&2; exit 1; }; \
-	command -v podman >/dev/null || { echo "reload: podman is required" >&2; exit 1; }; \
+	command -v curl >/dev/null || { echo "reload: curl is required" >&2; exit 1; }; \
 	port=$$(sed -n 's/.*<https_port>\([0-9][0-9]*\)<\/https_port>.*/\1/p' clickhouse-ports.xml | head -1); \
 	pass=$$(sed -n 's/.*<password>\([^<]*\)<\/password>.*/\1/p' clickhouse-users.xml | head -1); \
 	[ -n "$$port" ] && [ -n "$$pass" ] || { echo "reload: missing https port or password" >&2; exit 1; }; \
-	podman exec "$(PREFIX)-[[job_name]]" clickhouse-client \
-		--host 127.0.0.1 --port "$$port" --secure --accept-invalid-certificate \
-		--user default --password "$$pass" --query "SYSTEM RELOAD CONFIG" \
+	curl -fsS -k --user "default:$$pass" "https://127.0.0.1:$$port/" --data-binary "SYSTEM RELOAD CONFIG" \
 		|| { echo "reload: SYSTEM RELOAD CONFIG failed" >&2; exit 1; }; \
 	want=$$(openssl x509 -in ./certs/server.crt -noout -fingerprint -sha256 | awk -F= '{print $$2}'); \
 	i=0; \

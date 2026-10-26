@@ -21,13 +21,8 @@ if [ -z "${NAME}" ]; then
   exit 1
 fi
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-podman exec "${NAME}" clickhouse-client \
-  --host 127.0.0.1 \
-  --port "${HTTPS_PORT}" \
-  --secure \
-  --accept-invalid-certificate \
-  --user kive_agent \
-  --password '{{ getSecret "clickhouse_password" }}' \
-  --query "BACKUP DATABASE kive TO Disk('backups', 'kive-${stamp}')"
+curl -fsS -k --user 'kive_agent:{{ getSecret "clickhouse_password" }}' \
+  "https://127.0.0.1:${HTTPS_PORT}/" \
+  --data-binary "BACKUP DATABASE kive TO Disk('backups', 'kive-${stamp}')"
 echo "backup ok Disk('backups', 'kive-${stamp}')"
 {{- end -}}
