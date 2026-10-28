@@ -1,14 +1,8 @@
-.PHONY: start stop restart reload status fix-data-perms fix-certs-perms require-systemd install-unit metrics-acl install-backup-timer backup
+.PHONY: start stop reload fix-data-perms fix-certs-perms metrics-acl install-backup-timer backup
 
 PREFIX := [[bucket_id]]
-KUBE_SRC := $(firstword $(wildcard *.kube))
-KUBE := $(notdir $(KUBE_SRC))
-UNIT_FILE := $(PREFIX)-$(KUBE)
-KUBE_DST := /etc/containers/systemd/$(UNIT_FILE)
-YAML_SRC := kube.yml
-UNIT := $(UNIT_FILE:.kube=.service)
-LEGACY := /etc/containers/systemd/$(KUBE)
-LEGACY_UNIT := $(KUBE:.kube=.service)
+JOB := [[job_name]]
+include quadlet.mk
 
 # hostPath is relabeled :z on kube play. Nested ClickHouse dirs are 0700 uid
 # 101, so a non-recursive chmod leaves data/ unreadable and play fails with
@@ -42,32 +36,6 @@ fix-certs-perms:
 		setpriv --reuid=$(CLICKHOUSE_UID) --regid=$(CLICKHOUSE_GID) --clear-groups -- test -r ./certs/server.key || { echo "server.key not readable by uid $(CLICKHOUSE_UID)" >&2; exit 1; }; \
 		setpriv --reuid=$(CLICKHOUSE_UID) --regid=$(CLICKHOUSE_GID) --clear-groups -- test -r ./certs/server.crt || { echo "server.crt not readable by uid $(CLICKHOUSE_UID)" >&2; exit 1; }; \
 	fi
-
-require-systemd:
-	@test -d /run/systemd/system || { echo "systemd is required to run kive_clickhouse" >&2; exit 1; }
-	@command -v systemctl >/dev/null || { echo "systemctl is required to run kive_clickhouse" >&2; exit 1; }
-
-install-unit: require-systemd
-	@test -n "$(KUBE_SRC)" || { echo "missing rendered *.kube (kive must render kive_clickhouse.kube.tpl.bt)" >&2; exit 1; }
-	@test -f "$(YAML_SRC)" || { echo "missing rendered kube.yml (kive must render kube.yml.tpl.bt)" >&2; exit 1; }
-	mkdir -p /etc/containers/systemd
-	@if [ -f "$(LEGACY)" ]; then \
-		systemctl stop "$(LEGACY_UNIT)" || true; \
-		rm -f "$(LEGACY)"; \
-	fi
-	@for kube in /etc/containers/systemd/*-$(KUBE) /etc/containers/systemd/$(KUBE); do \
-		[ -e "$$kube" ] || continue; \
-		[ "$$kube" = "$(KUBE_DST)" ] && continue; \
-		yaml=$$(sed -n 's/^Yaml=//p' "$$kube" | head -1); \
-		if [ -n "$$yaml" ] && [ -f "$$yaml" ]; then continue; fi; \
-		oldunit=$$(basename "$$kube" .kube).service; \
-		echo "install-unit: dropping stale $$oldunit (missing $${yaml:-Yaml})" >&2; \
-		systemctl stop "$$oldunit" || true; \
-		rm -f "$$kube"; \
-	done
-	rm -f /etc/systemd/system/$(UNIT) /etc/systemd/system/$(LEGACY_UNIT)
-	cp "$(KUBE_SRC)" "$(KUBE_DST)"
-	systemctl daemon-reload
 
 metrics-acl:
 	@chmod 0755 ./metrics-acl.sh
@@ -103,27 +71,19 @@ backup: require-systemd
 	chmod 0755 ./backup.sh
 	./backup.sh
 
-start: fix-data-perms fix-certs-perms metrics-acl install-unit install-backup-timer
-	systemctl restart "$(UNIT)" || { journalctl -u "$(UNIT)" -n 80 --no-pager >&2; exit 1; }
+start: fix-data-perms fix-certs-perms metrics-acl install-backup-timer
 
-# Kive deletes this directory right after stop on job removal, so stop must
-# leave nothing behind and must fail if the unit does not stop.
-stop: require-systemd
-	@systemctl disable --now $(PREFIX)-[[job_name]]-backup.timer >/dev/null 2>&1 || true
-	@systemctl stop $(PREFIX)-[[job_name]]-backup.service >/dev/null 2>&1 || true
-	@systemctl disable --now $(PREFIX)-[[job_name]]-backup-status.timer >/dev/null 2>&1 || true
-	@systemctl stop $(PREFIX)-[[job_name]]-backup-status.service >/dev/null 2>&1 || true
-	@systemctl disable --now $(PREFIX)-[[job_name]]-backup-metrics.socket >/dev/null 2>&1 || true
-	@rm -f /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.service \
-		/etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.service \
-		/etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics.socket /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics@.service
-	@case "$$(systemctl show -p ActiveState --value "$(UNIT)")" in \
-		inactive|failed|"") ;; \
-		*) systemctl stop "$(UNIT)" ;; \
-	esac
-	@rm -f "$(KUBE_DST)"
-	@systemctl daemon-reload
-	@systemctl reset-failed "$(UNIT)" >/dev/null 2>&1 || true
+quadlet-before-stop::
+	@systemctl disable --now $(PREFIX)-$(JOB)-backup.timer >/dev/null 2>&1 || true
+	@systemctl stop $(PREFIX)-$(JOB)-backup.service >/dev/null 2>&1 || true
+	@systemctl disable --now $(PREFIX)-$(JOB)-backup-status.timer >/dev/null 2>&1 || true
+	@systemctl stop $(PREFIX)-$(JOB)-backup-status.service >/dev/null 2>&1 || true
+	@systemctl disable --now $(PREFIX)-$(JOB)-backup-metrics.socket >/dev/null 2>&1 || true
+	@rm -f /etc/systemd/system/$(PREFIX)-$(JOB)-backup.timer /etc/systemd/system/$(PREFIX)-$(JOB)-backup.service \
+		/etc/systemd/system/$(PREFIX)-$(JOB)-backup-status.timer /etc/systemd/system/$(PREFIX)-$(JOB)-backup-status.service \
+		/etc/systemd/system/$(PREFIX)-$(JOB)-backup-metrics.socket /etc/systemd/system/$(PREFIX)-$(JOB)-backup-metrics@.service
+
+quadlet-after-stop::
 	@if [ -f ./metrics-acl.env ] && command -v nft >/dev/null 2>&1; then \
 		set -a; . ./metrics-acl.env; set +a; \
 		nft delete table inet "$$METRICS_ACL_TABLE" >/dev/null 2>&1 || true; \
@@ -153,37 +113,3 @@ reload: fix-certs-perms
 	done; \
 	echo "reload: clickhouse certificate does not match ./certs/server.crt" >&2; \
 	exit 1
-
-restart: start
-
-# One-line summary. systemctl status dumps cgroup argv and journal lines,
-# and exits 3/4 when inactive or removed. kive job status must stay
-# readable and succeed after make stop removes the quadlet.
-status: require-systemd
-	@test -n "$(KUBE)" || { echo "missing rendered *.kube" >&2; exit 1; }
-	@load=$$(systemctl show -p LoadState --value "$(UNIT)" 2>/dev/null || true); \
-	if [ "$$load" = "not-found" ] || [ -z "$$load" ]; then \
-		echo "inactive (not installed)"; \
-		exit 0; \
-	fi; \
-	show=$$(systemctl show -p ActiveState -p SubState -p ActiveEnterTimestamp -p InactiveEnterTimestamp -p MainPID -p MemoryCurrent -p CPUUsageNSec -p NRestarts -p Result -- "$(UNIT)"); \
-	field() { printf '%s\n' "$$show" | sed -n "s/^$$1=//p"; }; \
-	active=$$(field ActiveState); sub=$$(field SubState); \
-	since=$$(field ActiveEnterTimestamp); \
-	if [ -z "$$since" ]; then since=$$(field InactiveEnterTimestamp); fi; \
-	pid=$$(field MainPID); mem=$$(field MemoryCurrent); cpu=$$(field CPUUsageNSec); \
-	restarts=$$(field NRestarts); result=$$(field Result); \
-	line="$$active ($$sub)"; \
-	if [ -n "$$since" ]; then line="$$line  since $$since"; fi; \
-	if [ -n "$$pid" ] && [ "$$pid" != 0 ]; then line="$$line  pid $$pid"; fi; \
-	if [ -n "$$mem" ] && [ "$$mem" != "[not set]" ]; then \
-		mem_h=$$(awk -v n="$$mem" 'BEGIN { if (n>=1073741824) printf "%.1f GB", n/1073741824; else if (n>=1048576) printf "%.1f MB", n/1048576; else if (n>=1024) printf "%.1f KB", n/1024; else printf "%d B", n }'); \
-		line="$$line  memory $$mem_h"; \
-	fi; \
-	if [ -n "$$cpu" ] && [ "$$cpu" != "[not set]" ]; then \
-		cpu_h=$$(awk -v n="$$cpu" 'BEGIN { s=n/1e9; if (s<1) printf "%.0f ms", s*1000; else if (s<60) printf "%.1f s", s; else if (s<3600) printf "%.1f m", s/60; else printf "%.1f h", s/3600 }'); \
-		line="$$line  cpu $$cpu_h"; \
-	fi; \
-	if [ -n "$$restarts" ] && [ "$$restarts" != 0 ]; then line="$$line  restarts $$restarts"; fi; \
-	if [ -n "$$result" ] && [ "$$result" != success ]; then line="$$line  result $$result"; fi; \
-	printf '%s\n' "$$line"
