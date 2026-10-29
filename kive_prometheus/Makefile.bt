@@ -14,7 +14,7 @@ fix-certs-perms:
 	@for file in ./certs/server.crt ./certs/server.key ./certs/ca-trust.crt; do \
 		test -f "$$file" || { echo "missing required certificate: $$file" >&2; exit 1; }; \
 	done
-	@test -f ./admin_password || { echo "missing ./admin_password" >&2; exit 1; }
+	@test -f ./run/admin_password || { echo "missing ./run/admin_password" >&2; exit 1; }
 	@test -f ./admin_password.sha256 || { echo "missing ./admin_password.sha256" >&2; exit 1; }
 	@test -f ./web.config.yml || { echo "missing ./web.config.yml" >&2; exit 1; }
 	@test -f ./prometheus.yml || { echo "missing ./prometheus.yml" >&2; exit 1; }

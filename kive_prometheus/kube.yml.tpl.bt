@@ -105,6 +105,9 @@ spec:
         - name: web-config
           mountPath: /etc/prometheus/web.config.yml
           readOnly: true
+        - name: admin-password
+          mountPath: /etc/prometheus/admin_password
+          readOnly: true
   volumes:
     - name: data
       hostPath:
@@ -125,4 +128,8 @@ spec:
     - name: web-config
       hostPath:
         path: {{ .JobPath }}/web.config.yml
+        type: File
+    - name: admin-password
+      hostPath:
+        path: {{ .JobPath }}/run/admin_password
         type: File

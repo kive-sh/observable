@@ -53,7 +53,7 @@ files {
   pem { path("certs/server.pem"); uid(65534); gid(65534); mode("0600"); };
   web { path("web.config.yml"); uid(65534); gid(65534); mode("0600"); selinux("container_file_t"); read(65534); };
   config { path("prometheus.yml"); uid(65534); gid(65534); mode("0644"); selinux("container_file_t"); };
-  admin { path("admin_password"); uid(65534); gid(65534); mode("0600"); selinux("container_file_t"); secret("admin_password"); };
+  admin { path("run/admin_password"); uid(65534); gid(65534); mode("0600"); selinux("container_file_t"); secret("admin_password"); memory(true); };
   kube { path("kube.yml"); selinux("container_file_t"); };
   hash { path("admin_password.sha256"); uid(0); gid(0); mode("0600"); secret("admin_password_sha256"); };
   metrics { path("metrics-acl.sh"); mode("0755"); };

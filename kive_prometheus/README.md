@@ -192,7 +192,9 @@ regenerate.
 `backup("true")` is the default. `backup("false")` in the bucket job block skips the backup and writes `kive_backup_expected 0`.
 
 A daily timer copies a TSDB admin snapshot into `./data/backups` and keeps
-three copies. A 15-minute timer writes `./logs/backup.prom`. This job scrapes
+three copies. The admin API password is `./run/admin_password` on a worker
+tmpfs (`memory(true)`), mounted read-only at `/etc/prometheus/admin_password`.
+It is not rsynced. A worker reboot drops it until the next deploy. A 15-minute timer writes `./logs/backup.prom`. This job scrapes
 its own `<job>_port_backup` and warns when the newest copy is gone or older
 than 30 hours. The port is plain HTTP behind nft `kive_metrics_<job>`. The
 HTTPS UI is not on that table. `make backup` takes one now. `make stop`
