@@ -35,11 +35,19 @@ reload: fix-certs-perms
 	port=$$(sed -n 's/.*<https_port>\([0-9][0-9]*\)<\/https_port>.*/\1/p' clickhouse-ports.xml | head -1); \
 	pass=$$(sed -n 's/.*<password>\([^<]*\)<\/password>.*/\1/p' clickhouse-users.xml | head -1); \
 	[ -n "$$port" ] && [ -n "$$pass" ] || { echo "reload: missing https port or password" >&2; exit 1; }; \
-	curl -fsS -k --user "default:$$pass" "https://127.0.0.1:$$port/" --data-binary "SYSTEM RELOAD CONFIG" \
-		|| { echo "reload: SYSTEM RELOAD CONFIG failed" >&2; exit 1; }; \
 	want=$$(openssl x509 -in ./certs/server.crt -noout -fingerprint -sha256 | awk -F= '{print $$2}'); \
 	i=0; \
 	while [ "$$i" -lt 30 ]; do \
+		chmod 0644 ./certs/server.crt ./certs/ca-trust.crt; \
+		chmod 0640 ./certs/server.key; \
+		if [ -f ./certs/server.pem ]; then chmod 0640 ./certs/server.pem; fi; \
+		chown -R $(CLICKHOUSE_UID):$(CLICKHOUSE_GID) ./certs; \
+		if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
+			chcon -R -t container_file_t -l s0 ./certs || true; \
+		fi; \
+		touch ./certs/server.crt ./certs/server.key; \
+		curl -fsS -k --user "default:$$pass" "https://127.0.0.1:$$port/" --data-binary "SYSTEM RELOAD CONFIG" >/dev/null \
+			|| { echo "reload: SYSTEM RELOAD CONFIG failed" >&2; exit 1; }; \
 		got=$$(openssl s_client -connect "127.0.0.1:$$port" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | awk -F= '{print $$2}'); \
 		if [ -n "$$got" ] && [ "$$got" = "$$want" ]; then \
 			echo "reload: clickhouse presents the new server certificate"; \
