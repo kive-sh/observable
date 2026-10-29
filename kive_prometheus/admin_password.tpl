@@ -1,1 +1,0 @@
-{{ getSecret "admin_password" }}

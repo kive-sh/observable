@@ -45,7 +45,7 @@ the same change.
 | **web connections** | Cap inbound UI/API/remote-write | `--web.max-connections=128` |
 | **Agent logs** | journal via the systemd unit | Prevent container logs filling worker disks |
 | **restart / grace** | Survive host restarts; clean stop | systemd `Restart=always`, `init`, 60s stop grace; `make stop` uses `systemctl disable --now` |
-| **Health** | SSH unit liveness + TCP listener + authenticated HTTPS `/-/healthy` | `systemctl is-active`; TCP probe; `hook_health_check` via `kivewasm` `HTTPRequest` (bucket CA + basic auth) |
+| **Health** | SSH unit liveness + authenticated HTTPS `/-/healthy` | `systemctl is-active`; HTTP probe with bucket CA and basic auth |
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
 | **Backups** | Daily TSDB snapshot copy | `./data/backups/snapshot-*`, three kept. Alert when the newest copy is gone or older than 30 hours |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden1` |
@@ -166,12 +166,10 @@ No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs.
 |------|------|-------------|
 | `hook_ensure_secrets` | post_build, pre_deploy, post_deploy | admin username/password; stage a new bcrypt when `rotate_password` is set |
 | `hook_rotate_password` | cli | Set `rotate_password=requested` for the next deploy |
-| `hook_health_check` | readiness | HTTPS `/-/healthy` via `kivewasm` `HTTPRequest` (bucket CA + basic auth) |
 
-Manifest liveness is SSH `systemctl list-units` for an active `*-[[job_name]].service`
-(do not prefix `[[bucket_id]]` in `job.conf.bt`: health_check transpiles without
-the catalog id). Readiness TCP waits for the listener; the hook is the HTTPS
-gate because `/-/healthy` requires basic auth and kive-issued TLS.
+Manifest liveness is `unit()`, which checks that `<bucket_id>-<job>.service` is active.
+`[[bucket_id]]` is filled from the catalog when the probe runs.
+Readiness is an `https` probe of `/-/healthy` with `basic_auth` (`admin_password`, username from `admin_username` or `prometheus`). The bucket CA is trusted.
 
 ## Key files
 
@@ -179,13 +177,13 @@ gate because `/-/healthy` requires basic auth and kive-issued TLS.
 |------|---------|
 | `job.conf.bt` | Ports, hooks, selectors, concurrency |
 | `kube.yml.tpl.bt` | Kubernetes Pod spec: `<image_registry>/prometheus:2.55.1-golden1` + resource pins, GOMEMLIMIT, query/TSDB caps |
-| `kive_prometheus.kube.tpl.bt` | Quadlet unit that plays `kube.yml`; `ExecStartPre` sets THP `never` |
+| `kube` block | Quadlet unit that plays `kube.yml`; `thp(true)` sets THP `never` |
 | `prometheus.yml.tpl.bt` | Self-scrape (`kive_job` label) + global scrape caps + `{{ scrapeConfigs }}` / `{{ ruleFiles }}` |
 | `web.config.yml.tpl` | TLS server certificate and basic auth users |
 | `tune-host.sh` | Prometheus-only host FD ceilings; removes leftover `kive-prometheus-thp.service` |
 | `_prometheus/` | Self-alerts (availability, TSDB pressure, WAL/compaction, missing backup), Observe `health.js` plugin, runbooks |
 
-After changing any job’s `_prometheus/alerts` or `scrape.yaml.tpl`, rebuild and
+After changing any job’s `_prometheus/alerts` or `scrape` block, rebuild and
 redeploy **this** Prometheus job so `{{ scrapeConfigs }}` / `{{ ruleFiles }}`
 regenerate.
 

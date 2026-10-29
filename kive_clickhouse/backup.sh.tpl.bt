@@ -1,13 +1,3 @@
-{{- $backup := lower (trim (getOptional "vars/bucket/job/[[job_name]]" "backup")) -}}
-{{- if and (ne $backup "") (ne $backup "true") (ne $backup "false") -}}
-{{- get "vars/bucket/job/[[job_name]]" (printf "backup_must_be_true_or_false_not_%s" $backup) -}}
-{{- end -}}
-{{- if eq $backup "false" -}}
-#!/bin/bash
-echo "backup skipped: backup is false"
-if [ -x ./backup-status.sh ]; then ./backup-status.sh || true; fi
-exit 0
-{{- else -}}
 #!/usr/bin/env bash
 # ClickHouse BACKUP of database kive onto the local backups disk.
 set -euo pipefail
@@ -25,4 +15,3 @@ curl -fsS -k --user 'kive_agent:{{ getSecret "clickhouse_password" }}' \
   "https://127.0.0.1:${HTTPS_PORT}/" \
   --data-binary "BACKUP DATABASE kive TO Disk('backups', 'kive-${stamp}')"
 echo "backup ok Disk('backups', 'kive-${stamp}')"
-{{- end -}}

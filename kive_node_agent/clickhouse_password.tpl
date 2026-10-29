@@ -1,1 +1,0 @@
-{{ getSecret "clickhouse_password" }}

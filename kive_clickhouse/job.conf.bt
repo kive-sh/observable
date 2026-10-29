@@ -14,19 +14,18 @@ resources {
     [[job_name]]_port_backup { protocol("http"); };
   };
 };
+metrics_acl {
+  port("[[job_name]]_port_metrics");
+  port("[[job_name]]_port_backup");
+};
 health_check {
   timeout_seconds(5);
   wait { attempts(90); interval_seconds(2); };
   liveness {
-    # job.conf.bt is transpiled without catalog bucket_id at health_check
-    # time, so [[bucket_id]]-job becomes -job and systemctl treats -k as a flag.
-    ssh {
-      command("test -n \"$(systemctl list-units --type=service --state=active --no-legend --plain -- '*-[[job_name]].service')\"");
-    };
+    unit();
   };
   readiness {
-    # Kive http probes cannot verify kive-issued TLS. Query/insert stay on
-    # HTTPS; readiness hits the plain HTTP metrics listener.
+    # Query and insert stay on HTTPS. Readiness hits the plain HTTP metrics listener.
     http {
       port("[[job_name]]_port_metrics");
       path("/metrics");
@@ -41,9 +40,60 @@ certs {
     subject { common_name("[[job_name]]"); };
   };
 };
-hook hook_ensure_secrets {
-  executed_on("post_build")
-}
+files {
+  data { path("data/clickhouse"); uid(101); gid(101); recurse(true); mode("0700"); selinux("container_file_t"); };
+  backups { path("data/clickhouse/backups"); uid(101); gid(101); recurse(true); mode("0700"); };
+  tmp { path("data/clickhouse/tmp"); uid(101); gid(101); recurse(true); mode("0700"); };
+  certs { uid(101); gid(101); recurse(true); mode("0755"); selinux("container_file_t"); };
+  crt { path("certs/server.crt"); uid(101); gid(101); mode("0644"); read(101); };
+  ca { path("certs/ca-trust.crt"); uid(101); gid(101); mode("0644"); };
+  key { path("certs/server.key"); uid(101); gid(101); mode("0640"); read(101); };
+  pem { path("certs/server.pem"); uid(101); gid(101); mode("0640"); };
+  metrics { path("metrics-acl.sh"); mode("0755"); };
+  backup { path("backup.sh"); mode("0755"); selinux("container_file_t"); };
+  kube { path("kube.yml"); selinux("container_file_t"); };
+  logger { path("clickhouse-logger.xml"); selinux("container_file_t"); };
+  users { path("clickhouse-users.xml"); selinux("container_file_t"); };
+  backups_xml { path("clickhouse-backups.xml"); selinux("container_file_t"); };
+  openssl { path("clickhouse-openssl.xml"); selinux("container_file_t"); };
+  ports { path("clickhouse-ports.xml"); selinux("container_file_t"); };
+  listen { path("clickhouse-listen.xml"); selinux("container_file_t"); };
+  protocols { path("clickhouse-protocols.xml"); selinux("container_file_t"); };
+  profiles { path("clickhouse-profiles.xml"); selinux("container_file_t"); };
+  memory { path("clickhouse-memory.xml"); selinux("container_file_t"); };
+  prom { path("clickhouse-prometheus.xml"); selinux("container_file_t"); };
+  security { path("clickhouse-security.xml"); selinux("container_file_t"); };
+  backup_status { path("backup-status.sh"); mode("0755"); };
+};
+scrape {
+  metrics {
+    port("[[job_name]]_port_metrics");
+    job("kive:job");
+  };
+  backup {
+    port("[[job_name]]_port_backup");
+    job_suffix("backup");
+    timeout("10s");
+    label("kive_component", "backup");
+  };
+};
+kube {
+  description("ClickHouse");
+  start_sec(180);
+  stop_sec(70);
+  oom_score(400);
+  nofile(262144);
+  nproc(65536);
+  auto_update(true);
+};
+backup {
+  description("ClickHouse backup");
+  delay("25m");
+  enabled_setting("backup");
+};
+secrets {
+  clickhouse_password { generate(24); };
+};
 hook hook_list_backups {
   executed_on("cli")
 }

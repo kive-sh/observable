@@ -11,19 +11,28 @@ resources {
     [[job_name]]_port_backup { protocol("http"); };
   };
 };
+metrics_acl {
+  port("[[job_name]]_port_backup");
+};
 health_check {
   timeout_seconds(5);
   wait { attempts(60); interval_seconds(2); };
   liveness {
-    # job.conf.bt is transpiled without catalog bucket_id at health_check
-    # time, so [[bucket_id]]-job becomes -job and systemctl treats -k as a flag.
-    ssh {
-      command("test -n \"$(systemctl list-units --type=service --state=active --no-legend --plain -- '*-[[job_name]].service')\"");
+    unit();
+  };
+  readiness {
+    http {
+      port("[[job_name]]_port_http");
+      scheme("https");
+      path("/-/healthy");
+      expect_status(200);
+      basic_auth {
+        user("prometheus");
+        user_secret("admin_username");
+        secret("admin_password");
+      };
     };
   };
-  # No readiness probe: kive http probes cannot verify kive-issued TLS, and a
-  # bare tcp probe makes Prometheus log "TLS handshake error ... EOF" on every
-  # poll. hook_health_check (readiness, same wait/retry) checks HTTPS /-/healthy.
 };
 certs {
   server {
@@ -32,12 +41,44 @@ certs {
     subject { common_name("[[job_name]]"); };
   };
 };
+files {
+  data { mode("0755"); recurse(true); };
+  prometheus { path("data/prometheus"); uid(65534); gid(65534); recurse(true); mode("0755"); selinux("container_file_t"); };
+  backups { path("data/backups"); uid(65534); gid(65534); recurse(true); mode("0755"); selinux("container_file_t"); };
+  rules { uid(65534); gid(65534); recurse(true); optional(true); };
+  certdir { path("certs"); mode("0755"); recurse(true); selinux("container_file_t"); };
+  crt { path("certs/server.crt"); uid(65534); gid(65534); mode("0644"); };
+  ca { path("certs/ca-trust.crt"); uid(65534); gid(65534); mode("0644"); };
+  key { path("certs/server.key"); uid(65534); gid(65534); mode("0600"); read(65534); };
+  pem { path("certs/server.pem"); uid(65534); gid(65534); mode("0600"); };
+  web { path("web.config.yml"); uid(65534); gid(65534); mode("0600"); selinux("container_file_t"); read(65534); };
+  config { path("prometheus.yml"); uid(65534); gid(65534); mode("0644"); selinux("container_file_t"); };
+  admin { path("admin_password"); uid(65534); gid(65534); mode("0600"); selinux("container_file_t"); secret("admin_password"); };
+  kube { path("kube.yml"); selinux("container_file_t"); };
+  hash { path("admin_password.sha256"); uid(0); gid(0); mode("0600"); secret("admin_password_sha256"); };
+  metrics { path("metrics-acl.sh"); mode("0755"); };
+  tune { path("tune-host.sh"); mode("0755"); };
+  backup { path("backup.sh"); mode("0755"); selinux("container_file_t"); };
+  backup_status { path("backup-status.sh"); mode("0755"); };
+};
+kube {
+  description("Prometheus");
+  start_sec(180);
+  stop_sec(70);
+  oom_score(200);
+  nofile(65536);
+  nproc(65536);
+  thp(true);
+  auto_update(true);
+};
+backup {
+  description("Prometheus TSDB snapshot");
+  delay("20m");
+  enabled_setting("backup");
+};
 hook hook_ensure_secrets {
   executed_on("post_build", "pre_deploy", "post_deploy")
 }
 hook hook_rotate_password {
   executed_on("cli")
-}
-hook hook_health_check {
-  executed_on("readiness")
 }

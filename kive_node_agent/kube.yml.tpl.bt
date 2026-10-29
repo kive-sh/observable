@@ -10,9 +10,12 @@
 {{- if eq $chJob "" -}}{{- $chJob = "kive_clickhouse" -}}{{- end -}}
 {{- $chHost := trim (index (split (get (printf "kive/job/%s" $chJob) "workers") ",") 0) -}}
 {{- $chHttps := get "kive/bucket" (printf "%s_port_https" $chJob) -}}
-{{- $chDatabase := trim (getOptional $cfg "clickhouse_database") -}}
+{{- $chVars := printf "vars/bucket/job/%s" $chJob -}}
+{{- $chDatabase := trim (getOptional $chVars "clickhouse_database") -}}
+{{- if eq $chDatabase "" -}}{{- $chDatabase = trim (getOptional $cfg "clickhouse_database") -}}{{- end -}}
 {{- if eq $chDatabase "" -}}{{- $chDatabase = "kive" -}}{{- end -}}
-{{- $chTTL := trim (getOptional $cfg "clickhouse_ttl") -}}
+{{- $chTTL := trim (getOptional $chVars "clickhouse_ttl") -}}
+{{- if eq $chTTL "" -}}{{- $chTTL = trim (getOptional $cfg "clickhouse_ttl") -}}{{- end -}}
 {{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
 {{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
 {{- $goMemMB := max 192 (div (mul $memMB 80) 100) -}}

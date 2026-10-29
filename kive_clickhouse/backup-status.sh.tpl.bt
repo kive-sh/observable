@@ -1,20 +1,3 @@
-{{- $backup := lower (trim (getOptional "vars/bucket/job/[[job_name]]" "backup")) -}}
-{{- if and (ne $backup "") (ne $backup "true") (ne $backup "false") -}}
-{{- get "vars/bucket/job/[[job_name]]" (printf "backup_must_be_true_or_false_not_%s" $backup) -}}
-{{- end -}}
-{{- if eq $backup "false" -}}
-#!/bin/bash
-set -euo pipefail
-cd "$(dirname "$0")"
-# shellcheck source=/dev/null
-. ./backup-prom.sh
-expected=0
-present=0
-last_success=0
-running=0
-backup_running || true
-write_backup_prom
-{{- else -}}
 #!/usr/bin/env bash
 # Newest kive-* directory on the local backups disk.
 set -euo pipefail
@@ -41,4 +24,3 @@ if [ -d ./data/clickhouse/backups ]; then
 fi
 last_success=$newest
 write_backup_prom
-{{- end -}}

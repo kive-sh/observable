@@ -1,93 +1,19 @@
-.PHONY: start stop reload fix-data-perms fix-certs-perms metrics-acl install-backup-timer backup
+.PHONY: start stop reload fix-certs-perms
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
 include quadlet.mk
 
-# hostPath is relabeled :z on kube play. Nested ClickHouse dirs are 0700 uid
-# 101, so a non-recursive chmod leaves data/ unreadable and play fails with
-# "setting selinux label ... permission denied". Walk as root, then lock
-# ownership to the container user. Required chown/chmod fail closed.
+# Deploy locks data/clickhouse to uid 101 mode 0700 and labels container_file_t.
 CLICKHOUSE_UID := 101
 CLICKHOUSE_GID := 101
-
-fix-data-perms:
-	@mkdir -p ./data/clickhouse ./data/clickhouse/backups ./data/clickhouse/tmp
-	@chmod -R u+rwX ./data/clickhouse
-	@chown -R $(CLICKHOUSE_UID):$(CLICKHOUSE_GID) ./data/clickhouse
-	@chmod 0700 ./data/clickhouse ./data/clickhouse/backups ./data/clickhouse/tmp
-	@if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
-		chcon -R -t container_file_t -l s0 ./data/clickhouse || true; \
-	fi
 
 fix-certs-perms:
 	@for file in ./certs/server.crt ./certs/server.key ./certs/ca-trust.crt; do \
 		test -f "$$file" || { echo "missing required certificate: $$file" >&2; exit 1; }; \
 	done
-	@chmod 0755 ./certs
-	@chmod 0644 ./certs/server.crt ./certs/ca-trust.crt
-	@chmod 0640 ./certs/server.key
-	@chown -R $(CLICKHOUSE_UID):$(CLICKHOUSE_GID) ./certs
-	@if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
-		chcon -R -t container_file_t -l s0 ./certs || true; \
-		chcon -t container_file_t -l s0 ./clickhouse-*.xml ./kube.yml ./backup.sh 2>/dev/null || true; \
-	fi
-	@if command -v setpriv >/dev/null; then \
-		setpriv --reuid=$(CLICKHOUSE_UID) --regid=$(CLICKHOUSE_GID) --clear-groups -- test -r ./certs/server.key || { echo "server.key not readable by uid $(CLICKHOUSE_UID)" >&2; exit 1; }; \
-		setpriv --reuid=$(CLICKHOUSE_UID) --regid=$(CLICKHOUSE_GID) --clear-groups -- test -r ./certs/server.crt || { echo "server.crt not readable by uid $(CLICKHOUSE_UID)" >&2; exit 1; }; \
-	fi
 
-metrics-acl:
-	@chmod 0755 ./metrics-acl.sh
-	@if [ -f ./metrics-acl.env ]; then set -a; . ./metrics-acl.env; set +a; ./metrics-acl.sh; fi
-
-install-backup-timer: require-systemd
-	@test -f ./backup.sh && test -f ./backup.service && test -f ./backup.timer || { echo "missing backup.sh/.service/.timer" >&2; exit 1; }
-	@test -f ./backup-status.sh && test -f ./backup-status.service && test -f ./backup-status.timer && test -f ./backup-prom.sh || { echo "missing backup-status.sh/.service/.timer or backup-prom.sh" >&2; exit 1; }
-	@test -f ./backup-metrics.sh && test -f ./backup-metrics.socket && test -f ./backup-metrics@.service || { echo "missing backup-metrics.sh/.socket/.service" >&2; exit 1; }
-	@for t in /etc/systemd/system/*-[[job_name]]-backup.timer; do \
-		[ -e "$$t" ] || continue; \
-		base=$$(basename "$$t" .timer); \
-		[ "$$base" = "$(PREFIX)-[[job_name]]-backup" ] && continue; \
-		oldprefix=$${base%-[[job_name]]-backup}; \
-		if [ -d /opt/kive/$$oldprefix/jobs/[[job_name]] ]; then continue; fi; \
-		echo "install-backup-timer: dropping stale $$base.timer" >&2; \
-		systemctl disable --now "$$base.timer" >/dev/null 2>&1 || true; \
-		rm -f "$$t" "/etc/systemd/system/$$base.service"; \
-	done
-	chmod 0755 ./backup.sh ./backup-status.sh ./backup-metrics.sh ./backup-prom.sh
-	cp ./backup.service /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.service
-	cp ./backup.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup.timer
-	cp ./backup-status.service /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.service
-	cp ./backup-status.timer /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-status.timer
-	cp ./backup-metrics.socket /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics.socket
-	cp ./backup-metrics@.service /etc/systemd/system/$(PREFIX)-[[job_name]]-backup-metrics@.service
-	systemctl daemon-reload
-	systemctl enable --now $(PREFIX)-[[job_name]]-backup.timer
-	systemctl enable --now $(PREFIX)-[[job_name]]-backup-status.timer
-	systemctl enable --now $(PREFIX)-[[job_name]]-backup-metrics.socket
-
-backup: require-systemd
-	chmod 0755 ./backup.sh
-	./backup.sh
-
-start: fix-data-perms fix-certs-perms metrics-acl install-backup-timer
-
-quadlet-before-stop::
-	@systemctl disable --now $(PREFIX)-$(JOB)-backup.timer >/dev/null 2>&1 || true
-	@systemctl stop $(PREFIX)-$(JOB)-backup.service >/dev/null 2>&1 || true
-	@systemctl disable --now $(PREFIX)-$(JOB)-backup-status.timer >/dev/null 2>&1 || true
-	@systemctl stop $(PREFIX)-$(JOB)-backup-status.service >/dev/null 2>&1 || true
-	@systemctl disable --now $(PREFIX)-$(JOB)-backup-metrics.socket >/dev/null 2>&1 || true
-	@rm -f /etc/systemd/system/$(PREFIX)-$(JOB)-backup.timer /etc/systemd/system/$(PREFIX)-$(JOB)-backup.service \
-		/etc/systemd/system/$(PREFIX)-$(JOB)-backup-status.timer /etc/systemd/system/$(PREFIX)-$(JOB)-backup-status.service \
-		/etc/systemd/system/$(PREFIX)-$(JOB)-backup-metrics.socket /etc/systemd/system/$(PREFIX)-$(JOB)-backup-metrics@.service
-
-quadlet-after-stop::
-	@if [ -f ./metrics-acl.env ] && command -v nft >/dev/null 2>&1; then \
-		set -a; . ./metrics-acl.env; set +a; \
-		nft delete table inet "$$METRICS_ACL_TABLE" >/dev/null 2>&1 || true; \
-	fi
+start: fix-certs-perms
 
 # Cert-only deploy. Re-open TLS by path. Do not restart the unit.
 reload: fix-certs-perms

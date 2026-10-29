@@ -70,8 +70,6 @@ job kive_node_agent {
   cpu("600 mhz");
   memory("256 mb");
   clickhouse_job("kive_clickhouse");
-  clickhouse_database("kive");   # keep in sync with job kive_clickhouse
-  clickhouse_ttl("");            # keep in sync with job kive_clickhouse
 }
 ```
 
@@ -80,20 +78,17 @@ job kive_node_agent {
 | Setting | Source |
 |---------|--------|
 | `--clickhouse-addr` | First worker of `clickhouse_job` + `_port_https` |
-| `--clickhouse-database` | `clickhouse_database` in **this** job's vars (default `kive`) |
-| `--clickhouse-ttl` | `clickhouse_ttl` in **this** job's vars (optional) |
-| Password file | Copied from `secrets/job/<clickhouse_job>` at post_build |
+| `--clickhouse-database` | `clickhouse_database` on `clickhouse_job` (default `kive`) |
+| `--clickhouse-ttl` | `clickhouse_ttl` on `clickhouse_job` (optional) |
+| Password file | Copied from `secrets/job/<clickhouse_job>` by the `secrets` block |
 | TLS CA | `./certs/ca-trust.crt` (bucket trust bundle) |
 
-Templates can read `kive/job/<clickhouse_job>` (workers) via hook `demands`, but
-not `vars/bucket/job/<clickhouse_job>` — duplicate database/TTL here when they
-differ from defaults.
+`hook_plan_order` uses `job_setting("clickhouse_job", "kive_clickhouse")`. That demand lets templates read `kive/job/<clickhouse_job>`, `vars/job/<clickhouse_job>`, and `vars/bucket/job/<clickhouse_job>`. The `secrets` block copies `clickhouse_password` from that job, defaulting to `kive_clickhouse`.
 
 Hooks:
 
 | Hook | When | Description |
 |------|------|-------------|
-| `hook_ensure_secrets` | post_build | Copy `clickhouse_password` from upstream |
 | `hook_plan_order` | pre_deploy, cli | Fail if ClickHouse job has no workers |
 
 ```bash
@@ -106,9 +101,9 @@ kive hooks hook_plan_order kive_node_agent
 |------|---------|
 | `job.conf.bt` | Ports, health check, upstream demands |
 | `kube.yml.tpl.bt` | Kubernetes Pod spec (`podman kube play`) |
-| `kive_node_agent.kube.tpl.bt` | Quadlet unit that plays `kube.yml` |
-| `clickhouse_password.tpl` | Rendered password file (not env) |
-| `_prometheus/scrape.yaml.tpl` | `/metrics` scrape |
+| `kube` block | Quadlet unit that plays `kube.yml` |
+| `clickhouse_password` | Password file written from the job secret (not env) |
+| `scrape` block | `/metrics` scrape |
 | `_prometheus/alerts/alerts.yaml.bt` | Pipeline + host/container alerts |
 | `_prometheus/dashboards/*.md` | Node detail chart page |
 | `_prometheus/dashboards/*.js` | Nodes table, pipeline, and PromQL lib |

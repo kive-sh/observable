@@ -11,15 +11,14 @@ resources {
     [[job_name]]_port_metrics { protocol("http"); };
   };
 };
+metrics_acl {
+  port("[[job_name]]_port_metrics");
+};
 health_check {
   timeout_seconds(15);
   wait { attempts(60); interval_seconds(2); };
   liveness {
-    # job.conf.bt is transpiled without catalog bucket_id at health_check
-    # time, so [[bucket_id]]-job becomes -job and systemctl treats -k as a flag.
-    ssh {
-      command("test -n \"$(systemctl list-units --type=service --state=active --no-legend --plain -- '*-[[job_name]].service')\"");
-    };
+    unit();
   };
   readiness {
     http {
@@ -36,21 +35,37 @@ certs {
     subject { common_name("[[job_name]]"); };
   };
 };
-hook hook_ensure_secrets {
-  executed_on("post_build")
-  # Static DSL: cannot read bucket.jobs.conf. Keep in sync with
-  # [kive_node_agent] clickhouse_job (default "kive_clickhouse").
-  demands {
-    job("kive_clickhouse");
-    config { min_version("1.1.0"); };
+files {
+  data { mode("0755"); recurse(true); };
+  wal { path("data/wal"); mode("0755"); recurse(true); };
+  certs { mode("0755"); recurse(true); selinux("container_file_t"); };
+  key { path("certs/clickhouse_client.key"); uid(0); gid(0); mode("0600"); };
+  password { path("clickhouse_password"); uid(0); gid(0); mode("0600"); selinux("container_file_t"); secret("clickhouse_password"); };
+  kube { path("kube.yml"); selinux("container_file_t"); };
+  metrics { path("metrics-acl.sh"); mode("0755"); };
+};
+scrape {
+  metrics {
+    port("[[job_name]]_port_metrics");
+    job("kive:job");
+    sample_limit(50000);
+    body_size_limit("20MB");
   };
-}
+};
+kube {
+  description("node agent");
+  start_sec(180);
+  stop_sec(20);
+  oom_score(500);
+  auto_update(true);
+};
+secrets {
+  clickhouse_password { copy_setting("clickhouse_job", "kive_clickhouse"); };
+};
 hook hook_plan_order {
   executed_on("pre_deploy", "cli")
-  # Static DSL: cannot read bucket.jobs.conf. Keep in sync with
-  # [kive_node_agent] clickhouse_job (default "kive_clickhouse").
   demands {
-    job("kive_clickhouse");
+    job_setting("clickhouse_job", "kive_clickhouse");
     config { min_version("1.1.0"); };
   };
 }
