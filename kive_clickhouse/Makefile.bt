@@ -12,6 +12,17 @@ fix-certs-perms:
 	@for file in ./certs/server.crt ./certs/server.key ./certs/ca-trust.crt; do \
 		test -f "$$file" || { echo "missing required certificate: $$file" >&2; exit 1; }; \
 	done
+	@chmod 0755 ./certs
+	@chmod 0644 ./certs/server.crt ./certs/ca-trust.crt
+	@chmod 0640 ./certs/server.key
+	@if [ -f ./certs/server.pem ]; then chmod 0640 ./certs/server.pem; fi
+	@chown -R $(CLICKHOUSE_UID):$(CLICKHOUSE_GID) ./certs
+	@if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
+		chcon -R -t container_file_t -l s0 ./certs || true; \
+	fi
+	@if command -v setpriv >/dev/null; then \
+		setpriv --reuid=$(CLICKHOUSE_UID) --regid=$(CLICKHOUSE_GID) --clear-groups -- test -r ./certs/server.key || { echo "server.key not readable by uid $(CLICKHOUSE_UID)" >&2; exit 1; }; \
+	fi
 
 start: fix-certs-perms
 
