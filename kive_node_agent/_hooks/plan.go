@@ -16,7 +16,7 @@ import (
 
 func clickhouseJob() string {
 	job := kivewasm.JobName()
-	name, err := kivewasm.NewClient().LookupStoreValue("vars/bucket/job/"+job, "clickhouse_job")
+	name, err := kivewasm.NewClient().LookupStoreValue("vars/bucket/job/"+job, "clickhouse_job", 0)
 	if err != nil || strings.TrimSpace(name) == "" {
 		return "kive_clickhouse"
 	}
@@ -25,7 +25,7 @@ func clickhouseJob() string {
 
 func planOrder() int {
 	ch := clickhouseJob()
-	workers, err := kivewasm.NewClient().GetStoreValue("kive/job/"+ch, "workers")
+	workers, err := kivewasm.NewClient().GetStoreValue("kive/job/"+ch, "workers", 0)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "kive_node_agent plan_order: cannot read %s workers: %v\n", ch, err)
 		return 1

@@ -2,22 +2,17 @@
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
-include quadlet.mk
-
 PROM_UID := 65534
 PROM_GID := 65534
+REQUIRE_FILES := \
+	certs/server.crt certs/server.key certs/ca-trust.crt \
+	run/admin_password admin_password.sha256 web.config.yml prometheus.yml
+include quadlet.mk
 
 # Quadlet runs the image as 65534. Root-owned 0600 files are unreadable
 # inside the container (web.config.yml permission denied on start).
 # Required chown/chmod fail closed — no || true.
-fix-certs-perms:
-	@for file in ./certs/server.crt ./certs/server.key ./certs/ca-trust.crt; do \
-		test -f "$$file" || { echo "missing required certificate: $$file" >&2; exit 1; }; \
-	done
-	@test -f ./run/admin_password || { echo "missing ./run/admin_password" >&2; exit 1; }
-	@test -f ./admin_password.sha256 || { echo "missing ./admin_password.sha256" >&2; exit 1; }
-	@test -f ./web.config.yml || { echo "missing ./web.config.yml" >&2; exit 1; }
-	@test -f ./prometheus.yml || { echo "missing ./prometheus.yml" >&2; exit 1; }
+fix-certs-perms: require-files
 
 quadlet-before-install::
 	@for old in prometheus $(PREFIX)-prometheus; do \

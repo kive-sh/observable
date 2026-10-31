@@ -2,16 +2,13 @@
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
-include quadlet.mk
-
 # Deploy locks data/clickhouse to uid 101 mode 0700 and labels container_file_t.
 CLICKHOUSE_UID := 101
 CLICKHOUSE_GID := 101
+REQUIRE_FILES := certs/server.crt certs/server.key certs/ca-trust.crt
+include quadlet.mk
 
-fix-certs-perms:
-	@for file in ./certs/server.crt ./certs/server.key ./certs/ca-trust.crt; do \
-		test -f "$$file" || { echo "missing required certificate: $$file" >&2; exit 1; }; \
-	done
+fix-certs-perms: require-files
 	@chmod 0755 ./certs
 	@chmod 0644 ./certs/server.crt ./certs/ca-trust.crt
 	@chmod 0640 ./certs/server.key
@@ -27,10 +24,8 @@ fix-certs-perms:
 start: fix-certs-perms
 
 # Cert-only deploy. Re-open TLS by path. Do not restart the unit.
-reload: fix-certs-perms
-	@state=$$(systemctl show -p ActiveState --value "$(UNIT)" 2>/dev/null || true); \
-	[ "$$state" = active ] || { echo "reload: $(UNIT) is not active ($${state:-missing})" >&2; exit 1; }; \
-	command -v openssl >/dev/null || { echo "reload: openssl is required" >&2; exit 1; }; \
+reload: fix-certs-perms require-unit-active
+	@command -v openssl >/dev/null || { echo "reload: openssl is required" >&2; exit 1; }; \
 	command -v curl >/dev/null || { echo "reload: curl is required" >&2; exit 1; }; \
 	port=$$(sed -n 's/.*<https_port>\([0-9][0-9]*\)<\/https_port>.*/\1/p' clickhouse-ports.xml | head -1); \
 	pass=$$(sed -n 's/.*<password>\([^<]*\)<\/password>.*/\1/p' clickhouse-users.xml | head -1); \

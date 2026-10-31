@@ -1,8 +1,8 @@
 {{- /* Query + insert profile limits from the ClickHouse server cap.
       Same split derivation as kube.yml.tpl.bt and
       clickhouse-memory.xml.tpl.bt. max_threads follows job MHz. */ -}}
-{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
-{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory" 0) -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu" 0) -}}
 {{- $chMem := max 512 $memMB -}}
 {{- $chThreads := max 1 (min 4 (div $cpuMHz 2400)) -}}
 {{- $serverCapBytes := mul (div (mul $chMem 80) 100) 1048576 -}}

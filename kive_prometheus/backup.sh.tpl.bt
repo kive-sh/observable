@@ -4,8 +4,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 trap '"${SCRIPT_DIR}/backup-status.sh" || true' EXIT
-PORT="{{ get "kive/bucket" "[[job_name]]_port_http" }}"
-USER="{{ getSecret "admin_username" }}"
+PORT="{{ get "kive/bucket" "[[job_name]]_port_http" 0 }}"
+USER="{{ getSecret "admin_username" 0 }}"
 PASS_FILE="${SCRIPT_DIR}/run/admin_password"
 CA="${SCRIPT_DIR}/certs/ca-trust.crt"
 DEST="${SCRIPT_DIR}/data/backups"

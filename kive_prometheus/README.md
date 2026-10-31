@@ -164,12 +164,11 @@ No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs.
 
 | Hook | When | Description |
 |------|------|-------------|
-| `hook_ensure_secrets` | post_build, pre_deploy, post_deploy | admin username/password; stage a new bcrypt when `rotate_password` is set |
-| `hook_rotate_password` | cli | Set `rotate_password=requested` for the next deploy |
+| `hook_rotate_password` | cli | Set `rotate_password=requested` for the next deploy (`kive secrets rotate` does the same) |
 
 Manifest liveness is `unit()`, which checks that `<bucket_id>-<job>.service` is active.
 `[[bucket_id]]` is filled from the catalog when the probe runs.
-Readiness is an `https` probe of `/-/healthy` with `basic_auth` (`admin_password`, username from `admin_username` or `prometheus`). The bucket CA is trusted.
+Readiness is an `https` probe of `/-/healthy` with `basic_auth` (`admin_password`, username from `admin_username` or `prometheus`). The bucket CA is trusted. After a staged rotation, deploy finishes applied digests once that probe passes.
 
 ## Key files
 

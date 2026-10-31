@@ -4,12 +4,12 @@
       clickhouse-memory.xml and clickhouse-profiles.xml use the same $M
       derivation so cgroup limits and server caps cannot drift apart.
       Host paths use .JobPath (job directory). */ -}}
-{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
-{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory" 0) -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu" 0) -}}
 {{- $chMem := max 512 $memMB -}}
 {{- $chShares := max 2 (min 262144 $cpuMHz) -}}
-{{- $chHttps := get "kive/bucket" "[[job_name]]_port_https" -}}
-{{- $chMetrics := get "kive/bucket" "[[job_name]]_port_metrics" -}}
+{{- $chHttps := get "kive/bucket" "[[job_name]]_port_https" 0 -}}
+{{- $chMetrics := get "kive/bucket" "[[job_name]]_port_metrics" 0 -}}
 {{- $resMem := max 512 (div $chMem 2) -}}
 {{- $image := "docker.io/library/clickhouse:26.8" -}}
 apiVersion: v1

@@ -5,18 +5,18 @@
       time window. CPU: requests only (no CFS quota, no GOMAXPROCS).
       query.max-concurrency is dashboard-sized (16).
       Host paths use .JobPath (job directory). */ -}}
-{{- $memMB := int (get "kive/job/[[job_name]]" "memory") -}}
-{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb") -}}
-{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu") -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory" 0) -}}
+{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb" 0) -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu" 0) -}}
 {{- $cpuShares := max 2 (min 262144 $cpuMHz) -}}
 {{- $goMemMB := max 512 (div (mul $memMB 90) 100) -}}
 {{- $queryConcurrency := 16 -}}
 {{- $ruleEvals := 2 -}}
 {{- $queryMaxSamples := max 2000000 (mul $memMB 5000) -}}
 {{- $retentionSizeMB := max 2048 (mul $memMB 4) -}}
-{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry") -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry" 0) -}}
 {{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
-{{- $httpPort := get "kive/bucket" "[[job_name]]_port_http" -}}
+{{- $httpPort := get "kive/bucket" "[[job_name]]_port_http" 0 -}}
 {{- $image := printf "%s/prometheus:2.55.1-golden1" $imageRegistry -}}
 apiVersion: v1
 kind: Pod

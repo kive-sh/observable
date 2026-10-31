@@ -32,7 +32,7 @@ func listBackups() int {
 		return 0
 	}
 	client := kivewasm.NewClient()
-	raw, err := client.GetStoreValue("kive/job/"+name, "workers")
+	raw, err := client.GetStoreValue("kive/job/"+name, "workers", 0)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s list backups failed: %v\n", name, err)
 		return 1
@@ -44,7 +44,7 @@ func listBackups() int {
 			hosts = append(hosts, part)
 		}
 	}
-	bucketID, err := client.GetStoreValue("kive/bucket", "bucket_id")
+	bucketID, err := client.GetStoreValue("kive/bucket", "bucket_id", 0)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s list backups failed: %v\n", name, err)
 		return 1
@@ -100,7 +100,7 @@ func listBackups() int {
 }
 
 func backupsEnabled(name string) (bool, error) {
-	raw, err := kivewasm.NewClient().LookupStoreValue("vars/bucket/job/"+name, "backup")
+	raw, err := kivewasm.NewClient().LookupStoreValue("vars/bucket/job/"+name, "backup", 0)
 	if err != nil {
 		return false, err
 	}

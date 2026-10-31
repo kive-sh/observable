@@ -1,5 +1,5 @@
 basic_auth_users:
-  {{ getSecret "admin_username" }}: {{ getSecret "admin_password_bcrypt" }}
+  {{ getSecret "admin_username" 0 }}: {{ getSecret "admin_password_bcrypt" 0 }}
 
 tls_server_config:
   cert_file: /etc/prometheus/certs/server.crt

@@ -9,14 +9,14 @@ scrape_configs:
   - job_name: [[job_name]]
     scheme: https
     basic_auth:
-      username: {{ getSecret "admin_username" }}
-      password: {{ getSecret "admin_password" }}
+      username: {{ getSecret "admin_username" 0 }}
+      password: {{ getSecret "admin_password" 0 }}
     # Job leaf certs carry IP SANs; scrape the allocation IP so verification
     # matches (loopback is not on the cert).
     tls_config:
       ca_file: /etc/prometheus/certs/ca-trust.crt
     static_configs:
-      - targets: ['{{ .WorkerIP }}:{{ get "kive/bucket" "[[job_name]]_port_http" }}']
+      - targets: ['{{ .WorkerIP }}:{{ get "kive/bucket" "[[job_name]]_port_http" 0 }}']
         labels:
           kive_job: [[job_name]]
 
@@ -25,7 +25,7 @@ scrape_configs:
     scheme: http
     scrape_timeout: 10s
     static_configs:
-      - targets: ['{{ .WorkerIP }}:{{ get "kive/bucket" "[[job_name]]_port_backup" }}']
+      - targets: ['{{ .WorkerIP }}:{{ get "kive/bucket" "[[job_name]]_port_backup" 0 }}']
         labels:
           kive_job: [[job_name]]
           kive_component: backup

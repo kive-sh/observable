@@ -4,14 +4,14 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 trap '"${SCRIPT_DIR}/backup-status.sh" || true' EXIT
-HTTPS_PORT="{{ get "kive/bucket" "[[job_name]]_port_https" }}"
+HTTPS_PORT="{{ get "kive/bucket" "[[job_name]]_port_https" 0 }}"
 NAME="[[bucket_id]]-[[job_name]]"
 if [ -z "${NAME}" ]; then
   echo "clickhouse container not running" >&2
   exit 1
 fi
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-curl -fsS -k --user 'kive_agent:{{ getSecret "clickhouse_password" }}' \
+curl -fsS -k --user 'kive_agent:{{ getSecret "clickhouse_password" 0 }}' \
   "https://127.0.0.1:${HTTPS_PORT}/" \
   --data-binary "BACKUP DATABASE kive TO Disk('backups', 'kive-${stamp}')"
 echo "backup ok Disk('backups', 'kive-${stamp}')"

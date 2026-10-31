@@ -2,15 +2,14 @@
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
+REQUIRE_FILES := \
+	certs/ca-trust.crt certs/clickhouse_client.crt certs/clickhouse_client.key \
+	clickhouse_password
 include quadlet.mk
 
 # Agent runs as uid 0 with capabilities drop ALL (no CAP_DAC_OVERRIDE).
 # Deploy owns the client key and clickhouse_password as root.
-fix-certs-perms:
-	@test -f ./certs/ca-trust.crt || { echo "missing ./certs/ca-trust.crt (deploy stages trust bundle)" >&2; exit 1; }
-	@test -f ./certs/clickhouse_client.crt || { echo "missing ./certs/clickhouse_client.crt" >&2; exit 1; }
-	@test -f ./certs/clickhouse_client.key || { echo "missing ./certs/clickhouse_client.key" >&2; exit 1; }
-	@test -f ./clickhouse_password || { echo "missing ./clickhouse_password" >&2; exit 1; }
+fix-certs-perms: require-files
 
 start: fix-certs-perms
 

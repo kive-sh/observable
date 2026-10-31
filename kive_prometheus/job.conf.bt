@@ -76,9 +76,13 @@ backup {
   delay("20m");
   enabled_setting("backup");
 };
-hook hook_ensure_secrets {
-  executed_on("post_build", "pre_deploy", "post_deploy")
-}
+secrets {
+  admin_username { value("prometheus"); };
+  admin_password { generate(24); rotate("rotate_password"); };
+  admin_password_bcrypt { bcrypt("admin_password"); };
+  admin_password_sha256 { sha256("admin_password"); };
+  admin_password_applied { sha256_once("admin_password"); };
+};
 hook hook_rotate_password {
   executed_on("cli")
 }

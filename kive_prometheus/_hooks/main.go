@@ -14,8 +14,6 @@ import (
 func main() {
 	var code int
 	switch kivewasm.HookName() {
-	case "hook_ensure_secrets":
-		code = ensureSecrets()
 	case "hook_rotate_password":
 		code = rotatePassword()
 	case "hook_health_check":

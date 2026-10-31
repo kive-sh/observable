@@ -3,7 +3,7 @@
         <local_metrics>
             <type>prometheus</type>
             <host>0.0.0.0</host>
-            <port>{{ get "kive/bucket" "[[job_name]]_port_metrics" }}</port>
+            <port>{{ get "kive/bucket" "[[job_name]]_port_metrics" 0 }}</port>
         </local_metrics>
     </protocols>
 </clickhouse>
