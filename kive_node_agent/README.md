@@ -1,8 +1,10 @@
 # kive_node_agent
 
 Per-worker agent that tails allowlisted Docker containers, inserts logs into
-ClickHouse (`kive.logs`), and exposes Coroot-compatible host/container metrics
-on `/metrics`. It demands ClickHouse only — not ZooKeeper, Postgres, or HAProxy.
+ClickHouse (`kive.logs`), records which process is in which container and which
+process connects to which process (`kive.processes`, `kive.connections`), and
+exposes Coroot-compatible host/container metrics on `/metrics`. It demands
+ClickHouse only — not ZooKeeper, Postgres, or HAProxy.
 
 **Version:** 1.1.0
 
@@ -45,12 +47,20 @@ kive job create kive_node_agent --job-template=kive_node_agent
 
 Every target host must have the `worker` label. The agent requires Linux,
 systemd, rootful Podman already running with `/run/podman/podman.sock`,
-`pid: host`, and a read-only cgroup bind mount (`/sys/fs/cgroup` →
-`/host/sys/fs/cgroup`). `make start` installs a Podman Quadlet `.kube` unit.
+`pid: host`, a read-only cgroup bind mount (`/sys/fs/cgroup` →
+`/host/sys/fs/cgroup`), and a read-only `/sys/kernel/btf` mount so the process
+map can relocate against the host kernel. The kernel needs BTF and fentry
+(5.8+). `make start` installs a Podman Quadlet `.kube` unit.
 The socket is mounted at `/var/run/docker.sock` inside the container so
 the agent’s Docker API client reaches Podman. Host and container metrics need
 the host PID and cgroup namespaces so `/proc/<pid>/cgroup` resolves to paths
 under the bind mount. It runs as root (for taskstats) but is not privileged.
+Loading the process map adds `CAP_BPF`, `CAP_PERFMON`, `CAP_NET_ADMIN`, and
+`CAP_SYS_RESOURCE` on top of `cap_drop: ALL`, and sets the SELinux type to
+`spc_t` because `container_runtime_t` cannot call `bpf()`. If the program
+cannot load, or the cgroup limit is under 192 MB, the agent logs that, sets
+`topology_up` to 0, and keeps shipping logs. A row with `PID` 0 in
+`kive.processes` means that worker had no allowlisted processes at that sample.
 
 ## Resource policy
 
@@ -63,7 +73,9 @@ The observer must degrade before the workload it watches:
 | OOM priority | `oom_score_adj=500` | Reclaim the observer before Postgres/ZooKeeper |
 | WAL spool | `max(128, min(512, $M×2))` MB | Bounds disk during ClickHouse outages |
 | Container scope | `--container-allowlist=^/docker/<bucket_id>-` | Only this bucket's containers |
-| Security | `read_only`, `cap_drop: ALL`, `no-new-privileges` | Hardened observer |
+| Security | `read_only`, `cap_drop: ALL`, add `BPF` `PERFMON` `NET_ADMIN` `SYS_RESOURCE`, SELinux `spc_t` | Load CO-RE eBPF; not privileged |
+| BTF | host `/sys/kernel/btf` mounted read-only | CO-RE relocates against `vmlinux` |
+| Topology | `--topology=false` turns collection off | `kive.processes` and `kive.connections` are created either way; collection is also off below 192 MB; logs continue if BPF fails |
 
 ```text
 job kive_node_agent {

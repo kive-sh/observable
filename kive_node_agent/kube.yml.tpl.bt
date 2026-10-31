@@ -58,6 +58,8 @@ spec:
         - --container-allowlist=^/docker/[[bucket_id]]-
         - --max-label-length=512
         - --wal-max-mb={{ $walMB }}
+        - --topology=true
+        - --topology-interval=30s
 {{- if ne $chTTL "" }}
         - --clickhouse-ttl={{ $chTTL }}
 {{- end }}
@@ -71,8 +73,9 @@ spec:
         allowPrivilegeEscalation: false
         capabilities:
           drop: ["ALL"]
+          add: ["BPF", "PERFMON", "NET_ADMIN", "SYS_RESOURCE"]
         seLinuxOptions:
-          type: container_runtime_t
+          type: spc_t
       resources:
         limits:
           memory: {{ $memMB }}Mi
@@ -92,6 +95,9 @@ spec:
           readOnly: true
         - name: cgroupfs
           mountPath: /host/sys/fs/cgroup
+          readOnly: true
+        - name: btf
+          mountPath: /sys/kernel/btf
           readOnly: true
         - name: ca-trust
           mountPath: /certs/ca-trust.crt
@@ -115,6 +121,10 @@ spec:
     - name: cgroupfs
       hostPath:
         path: /sys/fs/cgroup
+        type: Directory
+    - name: btf
+      hostPath:
+        path: /sys/kernel/btf
         type: Directory
     - name: ca-trust
       hostPath:
