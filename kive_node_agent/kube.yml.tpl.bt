@@ -58,8 +58,7 @@ spec:
         - --container-allowlist=^/docker/[[bucket_id]]-
         - --max-label-length=512
         - --wal-max-mb={{ $walMB }}
-        - --topology=true
-        - --topology-interval=30s
+        # ghcr.io/kive-sh/kive_node_agent:latest (2026-10-05) rejects --topology.
 {{- if ne $chTTL "" }}
         - --clickhouse-ttl={{ $chTTL }}
 {{- end }}
