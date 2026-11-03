@@ -117,8 +117,8 @@ kive hooks hook_plan_order kive_node_agent
 | `clickhouse_password` | Password file written from the job secret (not env) |
 | `scrape` block | `/metrics` scrape |
 | `_prometheus/alerts/alerts.yaml.bt` | Pipeline + host/container alerts |
-| `_prometheus/dashboards/*.md` | Node detail chart page |
-| `_prometheus/dashboards/*.js` | Nodes table, pipeline, and PromQL lib |
+| `_prometheus/dashboards/*.md` | Node detail and pipeline chart pages |
+| `_prometheus/dashboards/*.js` | Nodes table, pipeline stats, and PromQL lib |
 
 Redeploy Prometheus after changing `_prometheus/alerts` or scrape templates.
 
@@ -179,8 +179,10 @@ path for application stdout.
 
 - **Logs:** guided query on `kive.logs` (`Job`, `SourceIP`, `Body`, …)
 - **Dashboards:** **Nodes** (table) and **Node detail** (Markdown charts, default 15m) match
-  `coroot_node_agent` layout (CPU, memory, disk, containers, network). **Pipeline**
-  is an extra dashboard for log-shipping health. `node_info` and `node_net_*` come
+  `coroot_node_agent` layout (CPU, memory, disk, containers, network), plus container
+  disk, restarts, OOM kills, and CPU throttle. **Pipeline** is the instant log-shipping
+  view. **Pipeline charts** is the time series for WAL, the write queue, log lines, and
+  Docker/ClickHouse. `node_info` and `node_net_*` come
   from the agent `/metrics` endpoint; **`node_uptime_seconds`** is not emitted yet
   (uptime column in the Nodes table stays blank until a future agent release).
 

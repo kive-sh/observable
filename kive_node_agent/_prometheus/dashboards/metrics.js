@@ -221,6 +221,73 @@ export function pipelineLogErrorsExpr(job) {
   return `sum by (source_job) (rate(kive_log_errors_total{${jobSel(job)}}[5m]))`;
 }
 
+export function byHost(expr) {
+  return `label_replace(${expr}, "host", "$1", "instance", "([^:]+):.*")`;
+}
+
+export function pipelineWalFullExpr(job) {
+  return `kive_node_agent_wal_full{${jobSel(job)}}`;
+}
+
+export function pipelineWalCapacityExpr(job) {
+  return `kive_node_agent_wal_capacity_bytes{${jobSel(job)}}`;
+}
+
+export function pipelineQueueBlockedExpr(job) {
+  return `kive_node_agent_write_queue_blocked{${jobSel(job)}}`;
+}
+
+export function pipelineQueueLengthExpr(job) {
+  return `kive_node_agent_write_queue_length{${jobSel(job)}}`;
+}
+
+export function pipelineStalledExpr(job) {
+  return `kive_node_agent_write_stalled_seconds{${jobSel(job)}}`;
+}
+
+export function pipelineLogLineExpr(job) {
+  const j = jobSel(job);
+  return `(
+    label_replace(sum(rate(kive_node_agent_log_lines_read_total{${j}}[5m])), "kind", "read", "", "")
+    or label_replace(sum(rate(kive_node_agent_log_lines_written_total{${j}}[5m])), "kind", "written", "", "")
+    or label_replace(sum(rate(kive_node_agent_log_lines_dropped_total{${j}}[5m])), "kind", "dropped", "", "")
+  )`;
+}
+
+export function pipelineBatchRateExpr(job) {
+  return `sum by (instance) (rate(kive_node_agent_write_batches_total{${jobSel(job)}}[5m]))`;
+}
+
+export function pipelineDockerUpExpr(job) {
+  return `kive_node_agent_docker_up{${jobSel(job)}}`;
+}
+
+export function pipelineClickhouseUpExpr(job) {
+  return `kive_node_agent_clickhouse_up{${jobSel(job)}}`;
+}
+
+export function containerDiskPctExpr(instance, job) {
+  const inst = escInstance(instance);
+  const j = jobSel(job);
+  const sel = `instance="${inst}",${j}`;
+  return `100 * container_resources_disk_used_bytes{${sel}} / container_resources_disk_size_bytes{${sel}} and container_resources_disk_size_bytes{${sel}} > 0`;
+}
+
+export function containerRestartRateExpr(instance, job) {
+  const inst = escInstance(instance);
+  return `sum by (container_id) (rate(container_restarts_total{instance="${inst}",${jobSel(job)}}[5m]))`;
+}
+
+export function containerOomRateExpr(instance, job) {
+  const inst = escInstance(instance);
+  return `sum by (container_id) (rate(container_oom_kills_total{instance="${inst}",${jobSel(job)}}[5m]))`;
+}
+
+export function containerThrottleRateExpr(instance, job) {
+  const inst = escInstance(instance);
+  return `sum by (container_id) (rate(container_resources_cpu_throttled_seconds_total{instance="${inst}",${jobSel(job)}}[5m]))`;
+}
+
 export function pipelineDepsUpExpr(job) {
   const j = jobSel(job);
   return `min by (instance) (kive_node_agent_docker_up{${j}} * kive_node_agent_clickhouse_up{${j}})`;

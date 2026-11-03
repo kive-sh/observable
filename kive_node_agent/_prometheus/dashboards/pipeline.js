@@ -38,7 +38,7 @@ export default async function render(ctx) {
 
   ctx.page({
     title: "Pipeline",
-    lead: `Log shipping pipeline for <span class="mono">${esc(job)}</span>.`,
+    lead: `Log shipping pipeline for <span class="mono">${esc(job)}</span>. Time series are on Pipeline charts.`,
     headClass: "obs-pipeline-head",
     crumbs: [{ label: "Dashboards", href: href.monitoring }, { label: "Pipeline" }],
     body: `

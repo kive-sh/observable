@@ -48,6 +48,31 @@ export function queryErrorRateExpr(job) {
   return `rate(ClickHouseProfileEvents_FailedQuery{${jobSel(job)}}[5m])`;
 }
 
+export function readonlyExpr(job) {
+  return `ClickHouseMetrics_ReadonlyReplica{${jobSel(job)}}`;
+}
+
+export function backupSel(job) {
+  return `${jobSel(job)},kive_component="backup"`;
+}
+
+export function backupUpExpr(job) {
+  return `up{${backupSel(job)}}`;
+}
+
+export function backupPresentExpr(job) {
+  return `kive_backup_present{${backupSel(job)}}`;
+}
+
+export function backupRunningExpr(job) {
+  return `kive_backup_running{${backupSel(job)}}`;
+}
+
+export function backupAgeExpr(job) {
+  const s = backupSel(job);
+  return `(time() - kive_backup_last_success_timestamp_seconds{${s}}) / 3600 and kive_backup_last_success_timestamp_seconds{${s}} > 0`;
+}
+
 export function seriesPalette() {
   return ["#3b82f6", "#22c55e", "#f59e0b", "#ef4444", "#8b5cf6", "#06b6d4"];
 }

@@ -13,9 +13,14 @@ import {
   memoryPctExpr,
   partsExpr,
   queryErrorRateExpr,
+  readonlyExpr,
   seriesPalette,
   stripPort,
   upExpr,
+  backupAgeExpr,
+  backupPresentExpr,
+  backupRunningExpr,
+  backupUpExpr,
 } from "./metrics.js";
 
 const j = jobSel(job);
@@ -25,6 +30,11 @@ const disk = await prom.series(byHost(diskFreePctExpr(job)), { label: "host", to
 const mem = await prom.series(byHost(memoryPctExpr(job)), { label: "host", topN: 8, includeZero: true });
 const parts = await prom.series(byHost(partsExpr(job)), { label: "host", topN: 8, includeZero: true });
 const errors = await prom.series(byHost(queryErrorRateExpr(job)), { label: "host", topN: 8, includeZero: true });
+const readonly = await prom.series(byHost(readonlyExpr(job)), { label: "host", topN: 8, includeZero: true });
+const backupUp = await prom.series(byHost(backupUpExpr(job)), { label: "host", topN: 8, includeZero: true });
+const backupPresent = await prom.series(byHost(backupPresentExpr(job)), { label: "host", topN: 8, includeZero: true });
+const backupRunning = await prom.series(byHost(backupRunningExpr(job)), { label: "host", topN: 8, includeZero: true });
+const backupAge = await prom.series(byHost(backupAgeExpr(job)), { label: "host", topN: 8, includeZero: true });
 
 const [upN, totalN, diskNow, memNow, partsNow, upRows] = await Promise.all([
   prom.instant(`count(up{${j}} == 1)`),
@@ -94,4 +104,18 @@ ${twoCol(
 ${twoCol(
   card("Max parts per partition", resize((width) => linePlot(parts, { width, label: "parts", color: { range: palette } }))),
   card("Failed query rate", resize((width) => linePlot(errors, { width, label: "/s", color: { range: palette } })))
+)}
+
+${card("Readonly replica", resize((width) => linePlot(readonly, { width, label: "readonly", color: { range: palette } })))}
+
+## Backups
+
+${twoCol(
+  card("Backup scrape up", resize((width) => linePlot(backupUp, { width, label: "up", color: { range: palette } }))),
+  card("Last success age", resize((width) => linePlot(backupAge, { width, label: "hours", color: { range: palette } })))
+)}
+
+${twoCol(
+  card("Backup present", resize((width) => linePlot(backupPresent, { width, label: "present", color: { range: palette } }))),
+  card("Backup running", resize((width) => linePlot(backupRunning, { width, label: "running", color: { range: palette } })))
 )}

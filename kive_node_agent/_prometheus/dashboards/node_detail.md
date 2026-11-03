@@ -12,7 +12,11 @@ import {
   CHART_COLORS,
   CPU_STACK_KEYS,
   containerCpuPercentExpr,
+  containerDiskPctExpr,
   containerMemoryRssGBExpr,
+  containerOomRateExpr,
+  containerRestartRateExpr,
+  containerThrottleRateExpr,
   cpuInstanceExpr,
   cpuTotalExpr,
   diskDeviceIopsExpr,
@@ -69,6 +73,26 @@ const netTx = (await prom.series(netTxInstanceExpr(instance, job), { label: "__n
   ...row,
   series: "upload",
 }));
+const containerDisk = (await prom.series(containerDiskPctExpr(instance, job), {
+  label: "container_id",
+  topN: 5,
+  includeZero: true,
+})).map((row) => ({ ...row, series: formatContainerLabel(row.series) }));
+const containerRestarts = (await prom.series(containerRestartRateExpr(instance, job), {
+  label: "container_id",
+  topN: 5,
+  includeZero: true,
+})).map((row) => ({ ...row, series: formatContainerLabel(row.series) }));
+const containerOom = (await prom.series(containerOomRateExpr(instance, job), {
+  label: "container_id",
+  topN: 5,
+  includeZero: true,
+})).map((row) => ({ ...row, series: formatContainerLabel(row.series) }));
+const containerThrottle = (await prom.series(containerThrottleRateExpr(instance, job), {
+  label: "container_id",
+  topN: 5,
+  includeZero: true,
+})).map((row) => ({ ...row, series: formatContainerLabel(row.series) }));
 
 const [cpuNow, memNow, rxNow, txNow] = await Promise.all([
   prom.instant(cpuTotalExpr(instance, job)),
@@ -145,4 +169,16 @@ ${twoCol(
 ${twoCol(
   card({ title: "↓ Download", id: "netRxGraph" }, resize((width) => linePlot(netRx, { width, label: "MB/s", y: diskY, color: { range: [netColors.download] } }))),
   card({ title: "↑ Upload", id: "netTxGraph" }, resize((width) => linePlot(netTx, { width, label: "MB/s", y: diskY, color: { range: [netColors.upload] } })))
+)}
+
+## Containers
+
+${twoCol(
+  card({ title: "Container disk used", id: "containerDiskGraph" }, resize((width) => linePlot(containerDisk, { width, label: "%", percent: true, y: percentY, color: containerCpuColor }))),
+  card({ title: "Container restarts", id: "containerRestartGraph" }, resize((width) => linePlot(containerRestarts, { width, label: "/s", color: containerCpuColor })))
+)}
+
+${twoCol(
+  card({ title: "Container OOM kills", id: "containerOomGraph" }, resize((width) => linePlot(containerOom, { width, label: "/s", color: containerMemColor }))),
+  card({ title: "Container CPU throttle", id: "containerThrottleGraph" }, resize((width) => linePlot(containerThrottle, { width, label: "/s", color: containerMemColor })))
 )}
