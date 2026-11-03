@@ -15,15 +15,15 @@ variable "PROMETHEUS_SOURCE_IMAGE" {
 }
 
 variable "PROMETHEUS_UID" {
-  default = "65534"
+  default = "1000"
 }
 
 variable "PROMETHEUS_GID" {
-  default = "65534"
+  default = "1000"
 }
 
 variable "IMAGE_VERSION" {
-  default = "2.55.1-golden1"
+  default = "2.55.1-golden2"
 }
 
 group "default" {

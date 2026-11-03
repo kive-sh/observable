@@ -41,14 +41,14 @@ certs {
   };
 };
 files {
-  data { path("data/clickhouse"); uid(101); gid(101); recurse(true); mode("0700"); selinux("container_file_t"); };
-  backups { path("data/clickhouse/backups"); uid(101); gid(101); recurse(true); mode("0700"); };
-  tmp { path("data/clickhouse/tmp"); uid(101); gid(101); recurse(true); mode("0700"); };
-  certs { uid(101); gid(101); recurse(true); mode("0755"); selinux("container_file_t"); };
-  crt { path("certs/server.crt"); uid(101); gid(101); mode("0644"); read(101); };
-  ca { path("certs/ca-trust.crt"); uid(101); gid(101); mode("0644"); };
-  key { path("certs/server.key"); uid(101); gid(101); mode("0640"); read(101); };
-  pem { path("certs/server.pem"); uid(101); gid(101); mode("0640"); };
+  data { path("data/clickhouse"); uid(1000); gid(1000); recurse(true); mode("0700"); selinux("container_file_t"); };
+  backups { path("data/clickhouse/backups"); uid(1000); gid(1000); recurse(true); mode("0700"); };
+  tmp { path("data/clickhouse/tmp"); uid(1000); gid(1000); recurse(true); mode("0700"); };
+  certs { uid(1000); gid(1000); recurse(true); mode("0755"); selinux("container_file_t"); };
+  crt { path("certs/server.crt"); uid(1000); gid(1000); mode("0644"); read(1000); };
+  ca { path("certs/ca-trust.crt"); uid(1000); gid(1000); mode("0644"); };
+  key { path("certs/server.key"); uid(1000); gid(1000); mode("0640"); read(1000); };
+  pem { path("certs/server.pem"); uid(1000); gid(1000); mode("0640"); };
   metrics { path("metrics-acl.sh"); mode("0755"); };
   backup { path("backup.sh"); mode("0755"); selinux("container_file_t"); };
   kube { path("kube.yml"); selinux("container_file_t"); };

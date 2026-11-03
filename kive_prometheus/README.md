@@ -4,7 +4,7 @@ Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, 
 
 **Version:** 1.4.1
 
-Image: `<image_registry>/prometheus:2.55.1-golden1` (runs as uid 65534).
+Image: `<image_registry>/prometheus:2.55.1-golden1` (Quadlet pin). Bake is `2.55.1-golden2` and runs as kive uid 1000. Existing data owned by 65534 needs one `chown -R 1000:1000 ./data ./certs` before that image starts.
 `latest` is published as a convenience alias but is not used for deployment.
 
 ```bash

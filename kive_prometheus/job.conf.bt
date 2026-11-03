@@ -43,17 +43,17 @@ certs {
 };
 files {
   data { mode("0755"); recurse(true); };
-  prometheus { path("data/prometheus"); uid(65534); gid(65534); recurse(true); mode("0755"); selinux("container_file_t"); };
-  backups { path("data/backups"); uid(65534); gid(65534); recurse(true); mode("0755"); selinux("container_file_t"); };
-  rules { uid(65534); gid(65534); recurse(true); optional(true); };
+  prometheus { path("data/prometheus"); uid(1000); gid(1000); recurse(true); mode("0755"); selinux("container_file_t"); };
+  backups { path("data/backups"); uid(1000); gid(1000); recurse(true); mode("0755"); selinux("container_file_t"); };
+  rules { uid(1000); gid(1000); recurse(true); optional(true); };
   certdir { path("certs"); mode("0755"); recurse(true); selinux("container_file_t"); };
-  crt { path("certs/server.crt"); uid(65534); gid(65534); mode("0644"); };
-  ca { path("certs/ca-trust.crt"); uid(65534); gid(65534); mode("0644"); };
-  key { path("certs/server.key"); uid(65534); gid(65534); mode("0600"); read(65534); };
-  pem { path("certs/server.pem"); uid(65534); gid(65534); mode("0600"); };
-  web { path("web.config.yml"); uid(65534); gid(65534); mode("0600"); selinux("container_file_t"); read(65534); };
-  config { path("prometheus.yml"); uid(65534); gid(65534); mode("0644"); selinux("container_file_t"); };
-  admin { path("run/admin_password"); uid(65534); gid(65534); mode("0600"); selinux("container_file_t"); secret("admin_password"); memory(true); };
+  crt { path("certs/server.crt"); uid(1000); gid(1000); mode("0644"); };
+  ca { path("certs/ca-trust.crt"); uid(1000); gid(1000); mode("0644"); };
+  key { path("certs/server.key"); uid(1000); gid(1000); mode("0600"); read(1000); };
+  pem { path("certs/server.pem"); uid(1000); gid(1000); mode("0600"); };
+  web { path("web.config.yml"); uid(1000); gid(1000); mode("0600"); selinux("container_file_t"); read(1000); };
+  config { path("prometheus.yml"); uid(1000); gid(1000); mode("0644"); selinux("container_file_t"); };
+  admin { path("run/admin_password"); uid(1000); gid(1000); mode("0600"); selinux("container_file_t"); secret("admin_password"); memory(true); };
   kube { path("kube.yml"); selinux("container_file_t"); };
   hash { path("admin_password.sha256"); uid(0); gid(0); mode("0600"); secret("admin_password_sha256"); };
   metrics { path("metrics-acl.sh"); mode("0755"); };

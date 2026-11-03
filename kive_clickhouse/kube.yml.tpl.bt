@@ -47,13 +47,13 @@ spec:
         - name: CLICKHOUSE_WATCHDOG_ENABLE
           value: "0"
         # Official image entrypoint chowns /var/lib/clickhouse as root. This
-        # pod drops CAP_CHOWN, so run as the image's clickhouse user (101)
-        # and skip that chown. Host Makefile already chowns the data dir.
+        # pod drops CAP_CHOWN, so run as kive (1000) and skip that chown.
+        # Host Makefile already chowns the data dir.
         - name: CLICKHOUSE_DO_NOT_CHOWN
           value: "1"
       securityContext:
-        runAsUser: 101
-        runAsGroup: 101
+        runAsUser: 1000
+        runAsGroup: 1000
         allowPrivilegeEscalation: false
         capabilities:
           drop: ["ALL"]

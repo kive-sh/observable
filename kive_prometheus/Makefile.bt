@@ -2,14 +2,14 @@
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
-PROM_UID := 65534
-PROM_GID := 65534
+PROM_UID := 1000
+PROM_GID := 1000
 REQUIRE_FILES := \
 	certs/server.crt certs/server.key certs/ca-trust.crt \
 	run/admin_password admin_password.sha256 web.config.yml prometheus.yml
 include quadlet.mk
 
-# Quadlet runs the image as 65534. Root-owned 0600 files are unreadable
+# Quadlet runs the image as kive uid 1000. Root-owned 0600 files are unreadable
 # inside the container (web.config.yml permission denied on start).
 # Required chown/chmod fail closed — no || true.
 fix-certs-perms: require-files

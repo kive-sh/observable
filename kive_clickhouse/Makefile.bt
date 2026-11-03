@@ -2,9 +2,11 @@
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
-# Deploy locks data/clickhouse to uid 101 mode 0700 and labels container_file_t.
-CLICKHOUSE_UID := 101
-CLICKHOUSE_GID := 101
+# Deploy locks data/clickhouse to kive uid 1000 mode 0700 and labels container_file_t.
+# Existing data owned by 101 needs one chown before the first start on this image:
+#   chown -R 1000:1000 ./data ./certs
+CLICKHOUSE_UID := 1000
+CLICKHOUSE_GID := 1000
 REQUIRE_FILES := certs/server.crt certs/server.key certs/ca-trust.crt
 include quadlet.mk
 

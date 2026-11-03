@@ -15,7 +15,7 @@ variable "CLICKHOUSE_SOURCE_IMAGE" {
 }
 
 variable "IMAGE_VERSION" {
-  default = "26.8-golden1"
+  default = "26.8-golden2"
 }
 
 group "default" {

@@ -71,7 +71,7 @@ the unit when anything else changes.
 | File | Purpose |
 |------|---------|
 | `job.conf.bt` | Ports, certs, health check, secrets and list-backups hooks |
-| `kube.yml.tpl.bt` | Kubernetes Pod spec: `docker.io/library/clickhouse:26.8` as uid 101, host network |
+| `kube.yml.tpl.bt` | Kubernetes Pod spec: ClickHouse on host network as kive uid 1000. Existing data owned by 101 needs one `chown -R 1000:1000 ./data ./certs` |
 | `kube` block | Quadlet unit that plays `kube.yml` |
 | `clickhouse-*.xml.tpl.bt` | HTTPS-only listeners, memory caps, kive_agent ACL |
 | `scrape` block | `/metrics` on `_port_metrics` and the backup port |
