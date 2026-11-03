@@ -17,7 +17,7 @@
 {{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry" 0) -}}
 {{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
 {{- $httpPort := get "kive/bucket" "[[job_name]]_port_http" 0 -}}
-{{- $image := printf "%s/prometheus:2.55.1-golden1" $imageRegistry -}}
+{{- $image := printf "%s/prometheus:2.55.1-golden2" $imageRegistry -}}
 apiVersion: v1
 kind: Pod
 metadata:

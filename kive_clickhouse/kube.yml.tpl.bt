@@ -11,7 +11,9 @@
 {{- $chHttps := get "kive/bucket" "[[job_name]]_port_https" 0 -}}
 {{- $chMetrics := get "kive/bucket" "[[job_name]]_port_metrics" 0 -}}
 {{- $resMem := max 512 (div $chMem 2) -}}
-{{- $image := "docker.io/library/clickhouse:26.8" -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry" 0) -}}
+{{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
+{{- $image := printf "%s/clickhouse:26.8-golden2" $imageRegistry -}}
 apiVersion: v1
 kind: Pod
 metadata:

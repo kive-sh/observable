@@ -4,11 +4,11 @@ Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, 
 
 **Version:** 1.4.1
 
-Image: `<image_registry>/prometheus:2.55.1-golden1` (Quadlet pin). Bake is `2.55.1-golden2` and runs as kive uid 1000. Existing data owned by 65534 needs one `chown -R 1000:1000 ./data ./certs` before that image starts.
+Image: `<image_registry>/prometheus:2.55.1-golden2` (user kive uid 1000). Existing data owned by 65534 needs one `chown -R 1000:1000 ./data ./certs` before the first start on this image.
 `latest` is published as a convenience alias but is not used for deployment.
 
 ```bash
-podman pull ghcr.io/kive-sh/prometheus:2.55.1-golden1
+podman pull ghcr.io/kive-sh/prometheus:2.55.1-golden2
 ```
 
 ## Use as a template
@@ -48,7 +48,7 @@ the same change.
 | **Health** | SSH unit liveness + authenticated HTTPS `/-/healthy` | `systemctl is-active`; HTTP probe with bucket CA and basic auth |
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
 | **Backups** | Daily TSDB snapshot copy | `./data/backups/snapshot-*`, three kept. Alert when the newest copy is gone or older than 30 hours |
-| **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden1` |
+| **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden2` |
 | **Host OS** | Prometheus-only FD ceilings; THP off on unit start | `tune-host.sh` on `make start`/`restart`; Quadlet `ExecStartPre` writes THP `never` |
 
 **Recommended reservation** — `job kive_prometheus { memory(...) }` is the RAM **available to
@@ -175,7 +175,7 @@ Readiness is an `https` probe of `/-/healthy` with `basic_auth` (`admin_password
 | File | Purpose |
 |------|---------|
 | `job.conf.bt` | Ports, hooks, selectors, concurrency |
-| `kube.yml.tpl.bt` | Kubernetes Pod spec: `<image_registry>/prometheus:2.55.1-golden1` + resource pins, GOMEMLIMIT, query/TSDB caps |
+| `kube.yml.tpl.bt` | Kubernetes Pod spec: `<image_registry>/prometheus:2.55.1-golden2` + resource pins, GOMEMLIMIT, query/TSDB caps |
 | `kube` block | Quadlet unit that plays `kube.yml`; `thp(true)` sets THP `never` |
 | `prometheus.yml.tpl.bt` | Self-scrape (`kive_job` label) + global scrape caps + `{{ scrapeConfigs }}` / `{{ ruleFiles }}` |
 | `web.config.yml.tpl` | TLS server certificate and basic auth users |
