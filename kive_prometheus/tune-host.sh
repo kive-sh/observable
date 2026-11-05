@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Idempotent host OS tuning for kive Prometheus workers.
-# Scoped to Prometheus needs only: FD ceilings.
+# FD ceilings plus the shared kit TCP baseline.
 # THP=never is applied by the Quadlet unit ExecStartPre (runs on boot too).
 # Does not set vm.overcommit / dirty ratios (those are postgres/zookeeper concerns).
 set -euo pipefail
@@ -30,6 +30,13 @@ fi
 cat > "${SYSCTL_DROPIN}" <<'EOF'
 # kive prometheus — raise host FD ceiling for scrape / remote-write fanout
 fs.file-max = 2097152
+net.core.somaxconn = 4096
+net.ipv4.tcp_max_syn_backlog = 4096
+net.ipv4.tcp_retries2 = 5
+net.ipv4.tcp_tw_reuse = 1
+net.ipv4.tcp_keepalive_time = 60
+net.ipv4.tcp_keepalive_intvl = 10
+net.ipv4.tcp_keepalive_probes = 6
 EOF
 
 if sysctl --system >/dev/null 2>&1; then

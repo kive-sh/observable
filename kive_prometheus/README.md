@@ -49,7 +49,7 @@ the same change.
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
 | **Backups** | Daily TSDB snapshot copy | `./data/backups/snapshot-*`, three kept. Alert when the newest copy is gone or older than 30 hours |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden2` |
-| **Host OS** | Prometheus-only FD ceilings; THP off on unit start | `tune-host.sh` on `make start`/`restart`; Quadlet `ExecStartPre` writes THP `never` |
+| **Host OS** | FD ceilings, shared TCP baseline; THP off on unit start | `tune-host.sh` on `make start`/`restart`; Quadlet `ExecStartPre` writes THP `never` |
 
 **Recommended reservation** — `job kive_prometheus { memory(...) }` is the RAM **available to
 Prometheus**, not whole VM RAM (OS/coroot are already excluded). Both
@@ -150,15 +150,17 @@ curl --cacert ./certs/ca-trust.crt \
 
 `make start` / `make restart` run `tune-host.sh` as root before starting the
 unit.
-Tuning is **Prometheus-scoped only** (not the postgres/zookeeper VM profile):
+No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs. The TCP baseline matches every other kit so co-located drop-ins do not disagree:
 
 | Setting | Value |
 |---------|-------|
 | `fs.file-max` | `2097152` |
+| `net.core.somaxconn` / `tcp_max_syn_backlog` | 4096 |
+| `net.ipv4.tcp_retries2` | 5 |
+| `net.ipv4.tcp_tw_reuse` | 1 |
+| `tcp_keepalive_time` / `intvl` / `probes` | 60 / 10 / 6 |
 | `nofile` / `nproc` | soft/hard `65536` |
 | Transparent Huge Pages | `never` (Quadlet `ExecStartPre`; no extra systemd unit) |
-
-No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs.
 
 ## Hooks
 
@@ -179,7 +181,7 @@ Readiness is an `https` probe of `/-/healthy` with `basic_auth` (`admin_password
 | `kube` block | Quadlet unit that plays `kube.yml`; `thp(true)` sets THP `never` |
 | `prometheus.yml.tpl.bt` | Self-scrape (`kive_job` label) + global scrape caps + `{{ scrapeConfigs }}` / `{{ ruleFiles }}` |
 | `web.config.yml.tpl` | TLS server certificate and basic auth users |
-| `tune-host.sh` | Prometheus-only host FD ceilings; removes leftover `kive-prometheus-thp.service` |
+| `tune-host.sh` | Host FD ceilings and the shared TCP baseline; removes leftover `kive-prometheus-thp.service` |
 | `_prometheus/` | Self-alerts (availability, TSDB pressure, WAL/compaction, missing backup), Observe `health.js` plugin, runbooks |
 
 After changing any job’s `_prometheus/alerts` or `scrape` block, rebuild and
