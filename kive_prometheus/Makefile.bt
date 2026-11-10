@@ -6,7 +6,8 @@ PROM_UID := 1000
 PROM_GID := 1000
 REQUIRE_FILES := \
 	certs/server.crt certs/server.key certs/ca-trust.crt \
-	run/admin_password admin_password.sha256 web.config.yml prometheus.yml
+	credstore/admin_password \
+	admin_password.sha256 web.config.yml prometheus.yml
 include quadlet.mk
 
 # Quadlet runs the image as kive uid 1000. Root-owned 0600 files are unreadable

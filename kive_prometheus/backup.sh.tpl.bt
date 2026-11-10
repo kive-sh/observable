@@ -6,16 +6,27 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 trap '"${SCRIPT_DIR}/backup-status.sh" || true' EXIT
 PORT="{{ get "kive/bucket" "[[job_name]]_port_http" 0 }}"
 USER="{{ getSecret "admin_username" 0 }}"
-PASS_FILE="${SCRIPT_DIR}/run/admin_password"
+CRED_ID="{{ .BucketID }}-{{ .Job }}-admin_password"
+BLOB="${SCRIPT_DIR}/credstore/admin_password"
 CA="${SCRIPT_DIR}/certs/ca-trust.crt"
 DEST="${SCRIPT_DIR}/data/backups"
 HOST="{{ .WorkerIP }}"
 
-if [ ! -s "${PASS_FILE}" ]; then
-  echo "missing ${PASS_FILE}" >&2
-  exit 1
+# The timer loads the credential. make backup runs this script directly.
+if [ -n "${CREDENTIALS_DIRECTORY:-}" ]; then
+  PASS_FILE="${CREDENTIALS_DIRECTORY}/${CRED_ID}"
+  if [ ! -s "${PASS_FILE}" ]; then
+    echo "missing ${PASS_FILE}" >&2
+    exit 1
+  fi
+  PASS="$(tr -d '\r\n' < "${PASS_FILE}")"
+else
+  if [ ! -s "${BLOB}" ]; then
+    echo "missing ${BLOB}" >&2
+    exit 1
+  fi
+  PASS="$(systemd-creds decrypt --newline=no --name="${CRED_ID}" "${BLOB}" - | tr -d '\r\n')"
 fi
-PASS="$(tr -d '\r\n' < "${PASS_FILE}")"
 mkdir -p "${DEST}"
 
 body="$(curl -sf --cacert "${CA}" -u "${USER}:${PASS}" -XPOST "https://${HOST}:${PORT}/api/v1/admin/tsdb/snapshot")"
