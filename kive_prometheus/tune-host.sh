@@ -11,8 +11,8 @@ LEGACY_THP_SCRIPT="/usr/local/lib/kive/prometheus-thp.sh"
 LEGACY_THP_SERVICE="/etc/systemd/system/kive-prometheus-thp.service"
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "tune-host.sh: must run as root (make start uses sudo on kive workers)" >&2
-  exit 1
+  echo "tune-host.sh: host sysctl and limits skipped (rootless Podman); apply them on the host before start" >&2
+  exit 0
 fi
 
 # Previous deploys enabled a host-wide oneshot. Drop it; do not rmdir

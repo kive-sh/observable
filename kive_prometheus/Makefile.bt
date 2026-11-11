@@ -17,11 +17,11 @@ fix-certs-perms: require-files
 
 quadlet-before-install::
 	@for old in prometheus $(PREFIX)-prometheus; do \
-		if [ -f "/etc/containers/systemd/$$old.kube" ]; then \
-			systemctl stop "$$old.service" || true; \
-			rm -f "/etc/containers/systemd/$$old.kube"; \
+		if [ -f "$(KUBE_DIR)/$$old.kube" ]; then \
+			$(SYSTEMCTL) stop "$$old.service" || true; \
+			rm -f "$(KUBE_DIR)/$$old.kube"; \
 		fi; \
-		rm -f "/etc/systemd/system/$$old.service"; \
+		rm -f "$(UNIT_DIR)/$$old.service"; \
 	done
 
 start: fix-certs-perms

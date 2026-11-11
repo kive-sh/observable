@@ -7,6 +7,13 @@ REQUIRE_FILES := \
 	clickhouse_password
 include quadlet.mk
 
+# hostPID, BPF, and NET_ADMIN need host root. Rootless Podman cannot start this pod.
+quadlet-before-install::
+	@if [ "$$(id -u)" -ne 0 ]; then \
+		echo "kive_node_agent needs host root (host PID, BPF, NET_ADMIN). Use ssh.use_sudo(true)." >&2; \
+		exit 1; \
+	fi
+
 # Agent runs as uid 0 with capabilities drop ALL (no CAP_DAC_OVERRIDE).
 # Deploy owns the client key and clickhouse_password as root.
 fix-certs-perms: require-files
