@@ -3,7 +3,7 @@
 Dedicated ClickHouse for **`kive_node_agent`** log storage. Receives HTTPS
 inserts into `kive.logs` (Observe contract) from agents on every worker.
 
-**Version:** 1.2.1 (ClickHouse `<image_registry>/clickhouse:26.8-golden2`)
+**Version:** 1.3.0 (ClickHouse `<image_registry>/clickhouse:26.8-golden2`)
 
 ## Role in the stack
 
@@ -77,13 +77,13 @@ the unit when anything else changes.
 | `scrape` block | `/metrics` on `_port_metrics` and the backup port |
 | `_prometheus/alerts/alerts.yaml.bt` | Availability, capacity, missing backup |
 | `secrets` block | Generate `clickhouse_password` once |
-| `_hooks/hook_list_backups/hook.wasm` | List `kive-*` backup directories on every worker |
+| `_hooks/hook_list_backups/hook.wasm` | List backup runs on the NFS path or under the S3 prefix |
 
 ## Hooks
 
 | Hook | When | Description |
 |------|------|-------------|
-| `hook_list_backups` | cli | List `kive-*` directories under `./data/clickhouse/backups` on every worker |
+| `hook_list_backups` | cli | List backup runs, newest first, on the NFS path or under the S3 prefix. Prints `backups: off` when `backup_repo_type` is `none` or unset |
 
 ```bash
 kive hooks hook_list_backups kive_clickhouse
@@ -121,13 +121,37 @@ Redeploy Prometheus after changing `_prometheus/alerts` or scrape templates.
 
 ## Backups
 
-`backup("true")` is the default. `backup("false")` in the bucket job block skips the backup and writes `kive_backup_expected 0`.
+Backups are off until `backup_repo_type` is `nfs` or `s3`. `none` and an empty value both mean off and write `kive_backup_expected 0`. `backup("false")` in the bucket job block skips the backup even when a repository is set. A copy on the job's own disk is not a backup, so there is no local mode.
 
-A daily timer runs `BACKUP DATABASE kive` onto `./data/clickhouse/backups`.
+A daily timer runs `BACKUP DATABASE kive`. Each run id is a UTC timestamp such as `20261101T044500Z`. Keep the newest `backup_max_count` runs (default 7).
+
+NFS. `backup_nfs_path` is a host path where the operator mounts an NFS export, with `hard` mount options. ClickHouse writes the backup to `./data/clickhouse/backups/<run>`, the script copies it to `<path>/<run>.part`, renames it, and removes the local copy. The data disk needs room for one backup. A missing path fails the run instead of writing to local disk.
+
+```text
+job kive_clickhouse {
+  backup_repo_type("nfs");
+  backup_nfs_path("/mnt/backups/kive_clickhouse");
+}
+```
+
+S3. ClickHouse writes straight to `<prefix>/<run>/` with `BACKUP ... TO S3(...)`, so nothing is staged on local disk. ClickHouse writes `.backup` last. A run without it is partial: it does not count as a backup and the next run deletes it. Set `BACKUP_S3_ACCESS_KEY` and `BACKUP_S3_SECRET_KEY` at build time. The keys must not contain `'` or `\`. An empty `backup_s3_endpoint` uses AWS virtual-host URLs. Any other endpoint is path-style: `<endpoint>/<bucket>/<prefix>/<run>/`. An empty `backup_s3_prefix` uses the job name.
+
+```text
+job kive_clickhouse {
+  backup_repo_type("s3");
+  backup_s3_bucket("kive-backups");
+  backup_s3_region("us-east-1");
+  backup_s3_endpoint("");
+  backup_max_count("7");
+}
+```
+
+`RESTORE_RUN=<run> make restore` restores that run into database `kive_restore` and leaves `kive` alone. `RESTORE_AS=<name>` picks another database name. Move the tables you need with `EXCHANGE TABLES` or `INSERT ... SELECT`.
+
 A 15-minute timer writes `./logs/backup.prom`. Prometheus scrapes
-`<job>_port_backup` and warns when the newest `kive-*` directory is gone or
-older than 30 hours. `make backup` takes one now. `make stop` removes the
-timer, the status timer, and the metrics socket.
+`<job>_port_backup` and warns when the newest run is gone or older than
+30 hours. `make backup` takes one now. `make stop` removes the timer, the
+status timer, and the metrics socket.
 
 ## Security
 

@@ -2,7 +2,7 @@
 
 Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, evaluates alert rules, and accepts remote write over an authenticated HTTPS endpoint. It does not demand ZooKeeper, Postgres, or HAProxy. `deployment_priority(1)` ranks this job, ClickHouse, and the node agent before every default-priority job (`0`); ClickHouse still deploys before the node agent because the agent demands it.
 
-**Version:** 1.4.1
+**Version:** 1.5.0
 
 Image: `<image_registry>/prometheus:2.55.1-golden2` (user kive uid 1000). Existing data owned by 65534 needs one `chown -R 1000:1000 ./data ./certs` before the first start on this image.
 `latest` is published as a convenience alias but is not used for deployment.
@@ -47,7 +47,7 @@ the same change.
 | **restart / grace** | Survive host restarts; clean stop | systemd `Restart=always`, `init`, 60s stop grace; `make stop` uses `systemctl disable --now` |
 | **Health** | SSH unit liveness + authenticated HTTPS `/-/healthy` | `systemctl is-active`; HTTP probe with bucket CA and basic auth |
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
-| **Backups** | Daily TSDB snapshot copy | `./data/backups/snapshot-*`, three kept. Alert when the newest copy is gone or older than 30 hours |
+| **Backups** | Daily TSDB snapshot, off by default | `backup_repo_type` `nfs` or `s3`, newest `backup_max_count` (7) kept. Alert when the newest run is gone or older than 30 hours |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden2` |
 | **Host OS** | FD ceilings, shared TCP baseline; THP off on unit start | `tune-host.sh` on `make start`/`restart`; Quadlet `ExecStartPre` writes THP `never` |
 
@@ -190,10 +190,35 @@ regenerate.
 
 ## Backups
 
-`backup("true")` is the default. `backup("false")` in the bucket job block skips the backup and writes `kive_backup_expected 0`.
+Backups are off until `backup_repo_type` is `nfs` or `s3`. `none` and an empty value both mean off and write `kive_backup_expected 0`. `backup("false")` in the bucket job block skips the backup even when a repository is set. A copy on the job's own disk is not a backup, so there is no local mode. Earlier versions kept three copies in `./data/backups`; this version no longer writes there, and the directory can be deleted.
 
-A daily timer copies a TSDB admin snapshot into `./data/backups` and keeps
-three copies. The admin API password is `memory(true)`. Deploy encrypts it
+A daily timer takes a TSDB admin snapshot, publishes it, and removes the
+snapshot from `./data/prometheus/snapshots` so it does not pin old blocks.
+Each run id is a UTC timestamp such as `20261101T044500Z`. Keep the newest
+`backup_max_count` runs (default 7).
+
+NFS. `backup_nfs_path` is a host path where the operator mounts an NFS export, with `hard` mount options. The snapshot is copied to `<path>/<run>.part` and renamed when complete. A missing path fails the run instead of writing to local disk.
+
+```text
+job kive_prometheus {
+  backup_repo_type("nfs");
+  backup_nfs_path("/mnt/backups/kive_prometheus");
+}
+```
+
+S3. Each snapshot file is streamed to `<prefix>/<run>/`, and a `RUN` object is written last. Runs without `RUN` are partial: they do not count as a backup and the next run deletes them. Set `BACKUP_S3_ACCESS_KEY` and `BACKUP_S3_SECRET_KEY` at build time. An empty `backup_s3_endpoint` uses AWS virtual-host URLs; any other endpoint is path-style. An empty `backup_s3_prefix` uses the job name.
+
+```text
+job kive_prometheus {
+  backup_repo_type("s3");
+  backup_s3_bucket("kive-backups");
+  backup_s3_region("us-east-1");
+}
+```
+
+Restore replaces the TSDB: `make stop`, then `RESTORE_RUN=<run> make restore`, then `make start`. The old TSDB stays at `./data/prometheus.before-<run>` until you delete it. Samples after the snapshot are lost.
+
+The admin API password is `memory(true)`. Deploy encrypts it
 under `credstore/` on the worker. The Quadlet unit copies it to `/run/kive-<bucket>-<job>/admin_password`,
 mounted read-only at `/etc/prometheus/admin_password`. A reboot keeps the
 encrypted blob. The backup timer reads `$CREDENTIALS_DIRECTORY`. `make backup`

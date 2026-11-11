@@ -7,147 +7,139 @@ package main
 import (
 	"fmt"
 	"os"
-	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	"kivewasm"
 )
 
-// backups.go lists local ClickHouse backup directories on each allocation.
+// backups.go lists backup runs on the nfs path or under the s3 prefix.
 
 func listBackups() int {
 	if !kivewasm.IsOneShot() {
 		return 0
 	}
 	name := kivewasm.JobName()
-	enabled, err := backupsEnabled(name)
-	if err != nil {
+	if err := printBackups(name); err != nil {
 		fmt.Fprintf(os.Stderr, "%s list backups failed: %v\n", name, err)
-		return 1
-	}
-	if !enabled {
-		fmt.Printf("backups: off\n")
-		return 0
-	}
-	client := kivewasm.NewClient()
-	raw, err := client.GetStoreValue("kive/job/"+name, "workers", 0)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s list backups failed: %v\n", name, err)
-		return 1
-	}
-	var hosts []string
-	for _, part := range strings.Split(raw, ",") {
-		part = strings.TrimSpace(part)
-		if part != "" {
-			hosts = append(hosts, part)
-		}
-	}
-	bucketID, err := client.GetStoreValue("kive/bucket", "bucket_id", 0)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "%s list backups failed: %v\n", name, err)
-		return 1
-	}
-	bucketID = strings.TrimSpace(bucketID)
-	if len(hosts) == 0 {
-		fmt.Fprintf(os.Stderr, "no workers in kive/job/%s\n", name)
-		return 1
-	}
-	if bucketID == "" {
-		fmt.Fprintf(os.Stderr, "kive/bucket bucket_id is empty\n")
-		return 1
-	}
-	root := fmt.Sprintf("/opt/kive/%s/jobs/%s/data/clickhouse/backups", bucketID, name)
-	failed := false
-	for _, host := range hosts {
-		script := fmt.Sprintf("set -euo pipefail\nroot=%s\n[ -d \"$root\" ] || exit 0\nfor dir in \"$root\"/kive-*; do\n  [ -d \"$dir\" ] || continue\n  stat -c '%%Y %%n' \"$dir\"\ndone\n", posixQuote(root))
-		result, err := client.RunSSH(host, "bash -lc "+posixQuote(script), "", 30)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s list backups failed on %s: %v\n", name, host, err)
-			failed = true
-			continue
-		}
-		if result.ExitCode != 0 {
-			errText := strings.Join(strings.Fields(result.Stdout+"\n"+result.Stderr), " ")
-			if len(errText) > 300 {
-				errText = errText[:300]
-			}
-			fmt.Fprintf(os.Stderr, "%s list backups failed on %s: exit %d: %s\n", name, host, result.ExitCode, errText)
-			failed = true
-			continue
-		}
-		lines, err := backupLines(result.Stdout)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "%s list backups failed on %s: %v\n", name, host, err)
-			failed = true
-			continue
-		}
-		fmt.Printf("source: %s (local)\n", host)
-		if len(lines) == 0 {
-			fmt.Printf("backups: none\n")
-			continue
-		}
-		fmt.Printf("backups:\n")
-		for _, line := range lines {
-			fmt.Printf("  %s\n", line)
-		}
-	}
-	if failed {
 		return 1
 	}
 	return 0
 }
 
-func backupsEnabled(name string) (bool, error) {
-	raw, err := kivewasm.NewClient().LookupStoreValue("vars/bucket/job/"+name, "backup", 0)
+func printBackups(name string) error {
+	enabled, err := jobSetting(name, "backup")
 	if err != nil {
-		return false, err
+		return err
 	}
-	raw = strings.ToLower(strings.TrimSpace(raw))
-	switch raw {
+	repo, err := jobSetting(name, "backup_repo_type")
+	if err != nil {
+		return err
+	}
+	kind, off, err := repoKind(enabled, repo)
+	if err != nil {
+		return err
+	}
+	if off {
+		fmt.Printf("backups: off\n")
+		return nil
+	}
+	client := kivewasm.NewClient()
+	raw, err := client.GetStoreValue("kive/job/"+name, "workers", 0)
+	if err != nil {
+		return err
+	}
+	host := ""
+	for _, part := range strings.Split(raw, ",") {
+		if part = strings.TrimSpace(part); part != "" {
+			host = part
+			break
+		}
+	}
+	if host == "" {
+		return fmt.Errorf("no workers in kive/job/%s", name)
+	}
+	bucketID, err := client.GetStoreValue("kive/bucket", "bucket_id", 0)
+	if err != nil {
+		return err
+	}
+	bucketID = strings.TrimSpace(bucketID)
+	if bucketID == "" {
+		return fmt.Errorf("kive/bucket bucket_id is empty")
+	}
+	dir := fmt.Sprintf("/opt/kive/%s/jobs/%s", bucketID, name)
+	script, err := listRunsScript(name, kind, dir)
+	if err != nil {
+		return err
+	}
+	result, err := client.RunSSH(host, "bash -lc "+posixQuote(script), "", 60)
+	if err != nil {
+		return err
+	}
+	if result.ExitCode != 0 {
+		errText := strings.Join(strings.Fields(result.Stdout+"\n"+result.Stderr), " ")
+		if len(errText) > 300 {
+			errText = errText[:300]
+		}
+		return fmt.Errorf("%s: exit %d: %s", host, result.ExitCode, errText)
+	}
+	var runs []string
+	for _, line := range strings.Split(result.Stdout, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			runs = append(runs, line)
+		}
+	}
+	fmt.Printf("source: %s\n", kind)
+	if len(runs) == 0 {
+		fmt.Printf("backups: none\n")
+		return nil
+	}
+	fmt.Printf("backups:\n")
+	for _, run := range runs {
+		fmt.Printf("  %s\n", run)
+	}
+	return nil
+}
+
+func listRunsScript(name, kind, dir string) (string, error) {
+	if kind == "nfs" {
+		path, err := jobSetting(name, "backup_nfs_path")
+		if err != nil {
+			return "", err
+		}
+		if !strings.HasPrefix(path, "/") {
+			return "", fmt.Errorf("backup_nfs_path must be absolute")
+		}
+		return "set -euo pipefail\nfind " + posixQuote(path) + " -mindepth 1 -maxdepth 1 -type d ! -name '*.part' -printf '%f\\n' 2>/dev/null | sort -r\n", nil
+	}
+	return "set -euo pipefail\ncd " + posixQuote(dir) + "\n. ./backup-env.sh\ns3_env\npython3 ./backup-s3.py runs | sort -r\n", nil
+}
+
+// repoKind maps backup and backup_repo_type to nfs or s3. backup false, none,
+// and empty are off.
+func repoKind(backup, repoType string) (string, bool, error) {
+	switch b := strings.ToLower(strings.TrimSpace(backup)); b {
 	case "", "true":
-		return true, nil
 	case "false":
-		return false, nil
+		return "", true, nil
 	default:
-		return false, fmt.Errorf("backup must be true or false, not %q", raw)
+		return "", false, fmt.Errorf("backup must be true or false, not %q", b)
+	}
+	switch kind := strings.ToLower(strings.TrimSpace(repoType)); kind {
+	case "", "none":
+		return "", true, nil
+	case "nfs", "s3":
+		return kind, false, nil
+	default:
+		return "", false, fmt.Errorf("backup_repo_type must be none, nfs, or s3, not %q", kind)
 	}
 }
 
-func backupLines(stdout string) ([]string, error) {
-	type item struct {
-		epoch int64
-		line  string
+func jobSetting(name, key string) (string, error) {
+	value, err := kivewasm.NewClient().LookupStoreValue("vars/bucket/job/"+name, key, 0)
+	if err != nil {
+		return "", fmt.Errorf("vars/bucket/job/%s %s: %w", name, key, err)
 	}
-	var found []item
-	for _, raw := range strings.Split(stdout, "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" {
-			continue
-		}
-		epochText, path, ok := strings.Cut(line, " ")
-		if !ok {
-			return nil, fmt.Errorf("bad stat line %q", line)
-		}
-		epoch, err := strconv.ParseInt(epochText, 10, 64)
-		if err != nil {
-			return nil, err
-		}
-		path = strings.TrimRight(path, "/")
-		name := path
-		if i := strings.LastIndex(path, "/"); i >= 0 {
-			name = path[i+1:]
-		}
-		stamp := time.Unix(epoch, 0).UTC().Format("2006-01-02T15:04:05Z")
-		found = append(found, item{epoch: epoch, line: fmt.Sprintf("%s  mtime=%s", name, stamp)})
-	}
-	sort.Slice(found, func(i, j int) bool { return found[i].epoch > found[j].epoch })
-	out := make([]string, len(found))
-	for i, item := range found {
-		out[i] = item.line
-	}
-	return out, nil
+	return strings.TrimSpace(value), nil
 }
 
 func posixQuote(s string) string {

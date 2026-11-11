@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Replace the TSDB with one backup run. RESTORE_RUN is a run id from the nfs
+# path or the s3 prefix. Run make stop first. The current TSDB is kept as
+# data/prometheus.before-<run> until you delete it.
+set -euo pipefail
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR"
+
+RUN=${RESTORE_RUN:-}
+if [ -z "$RUN" ]; then
+  echo "restore: set RESTORE_RUN" >&2
+  exit 1
+fi
+case "$RUN" in
+  *[!A-Za-z0-9._-]*|.*)
+    echo "restore: unsafe run id" >&2
+    exit 1
+    ;;
+esac
+
+REPO={{ printf "%q" (getOptional "vars/bucket/job/[[job_name]]" "backup_repo_type" 0) }}
+REPO=$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')
+FS_PATH={{ printf "%q" (trim (getOptional "vars/bucket/job/[[job_name]]" "backup_nfs_path" 0)) }}
+CONTAINER="[[bucket_id]]-[[job_name]]"
+
+if [ "$REPO" != "nfs" ] && [ "$REPO" != "s3" ]; then
+  echo "restore: backup_repo_type is none" >&2
+  exit 1
+fi
+if [ "$(podman inspect --format {{ printf "%q" "{{.State.Running}}" }} "$CONTAINER" 2>/dev/null || true)" = "true" ]; then
+  echo "restore: ${CONTAINER} is running; run make stop first" >&2
+  exit 1
+fi
+# shellcheck source=/dev/null
+. ./backup-env.sh
+
+stage="./data/prometheus.restore-${RUN}"
+rm -rf "$stage"
+if [ "$REPO" = "nfs" ]; then
+  [ -d "${FS_PATH}/${RUN}" ] || { echo "restore: missing ${FS_PATH}/${RUN}" >&2; exit 1; }
+  cp -a "${FS_PATH}/${RUN}" "$stage"
+else
+  s3_env
+  python3 ./backup-s3.py get-dir "$RUN" "$stage"
+  rm -f "${stage}/RUN"
+fi
+chown -R 1000:1000 "$stage"
+if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then
+  chcon -R -t container_file_t -l s0 "$stage"
+fi
+mv ./data/prometheus "./data/prometheus.before-${RUN}"
+mv "$stage" ./data/prometheus
+echo "restore ok ${RUN}; run make start. The old TSDB is ./data/prometheus.before-${RUN}"

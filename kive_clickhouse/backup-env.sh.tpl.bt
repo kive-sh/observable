@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# S3 settings shared by backup.sh, backup-status.sh, and restore.sh.
+S3_BUCKET={{ printf "%q" (getOptional "vars/bucket/job/[[job_name]]" "backup_s3_bucket" 0) }}
+S3_ENDPOINT={{ printf "%q" (trim (getOptional "vars/bucket/job/[[job_name]]" "backup_s3_endpoint" 0)) }}
+S3_REGION={{ printf "%q" (getOptional "vars/bucket/job/[[job_name]]" "backup_s3_region" 0) }}
+{{ $s3Prefix := trim (getOptional "vars/bucket/job/[[job_name]]" "backup_s3_prefix" 0) }}{{ if eq $s3Prefix "" }}{{ $s3Prefix = "[[job_name]]" }}{{ end -}}
+S3_PREFIX={{ printf "%q" $s3Prefix }}
+S3_REGION=${S3_REGION:-us-east-1}
+
+s3_env() {
+  export BACKUP_S3_BUCKET="$S3_BUCKET"
+  export BACKUP_S3_REGION="$S3_REGION"
+  export BACKUP_S3_PREFIX="$S3_PREFIX"
+  export BACKUP_S3_ENDPOINT="$S3_ENDPOINT"
+  # ClickHouse writes .backup when BACKUP finishes. A run without it is partial.
+  export BACKUP_S3_MARKER=".backup"
+  BACKUP_S3_ACCESS_KEY=$(cat ./backup_s3_access_key)
+  BACKUP_S3_SECRET_KEY=$(cat ./backup_s3_secret_key)
+  export BACKUP_S3_ACCESS_KEY BACKUP_S3_SECRET_KEY
+}
+
+# s3_query <statement prefix> <run id> prints "<prefix> S3('<url>', '<key>', '<secret>')".
+# Call s3_env first. The keys go into the SQL literal, so quotes are refused.
+s3_query() {
+  local url prefix=${S3_PREFIX#/}
+  prefix=${prefix%/}
+  case "${BACKUP_S3_ACCESS_KEY}${BACKUP_S3_SECRET_KEY}" in
+    *"'"*|*\\*)
+      echo "backup: S3 keys must not contain quotes or backslashes" >&2
+      return 1
+      ;;
+  esac
+  if [ -n "$S3_ENDPOINT" ]; then
+    url=${S3_ENDPOINT%/}
+    case "$url" in *://*) ;; *) url="https://${url}" ;; esac
+    url="${url}/${S3_BUCKET}"
+  else
+    url="https://${S3_BUCKET}.s3.${S3_REGION}.amazonaws.com"
+  fi
+  [ -n "$prefix" ] && url="${url}/${prefix}"
+  printf "%s S3('%s/%s/', '%s', '%s')" "$1" "$url" "$2" "$BACKUP_S3_ACCESS_KEY" "$BACKUP_S3_SECRET_KEY"
+}

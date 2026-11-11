@@ -1,4 +1,4 @@
-version("1.4.1")
+version("1.5.0")
 deployment_priority(1)
 description("Prometheus metrics server (scrape aggregation, alerts, remote write)")
 selectors("[[job_name]]")
@@ -44,7 +44,6 @@ certs {
 files {
   data { mode("0755"); recurse(true); };
   prometheus { path("data/prometheus"); uid(1000); gid(1000); recurse(true); mode("0755"); selinux("container_file_t"); };
-  backups { path("data/backups"); uid(1000); gid(1000); recurse(true); mode("0755"); selinux("container_file_t"); };
   rules { uid(1000); gid(1000); recurse(true); optional(true); };
   certdir { path("certs"); mode("0755"); recurse(true); selinux("container_file_t"); };
   crt { path("certs/server.crt"); uid(1000); gid(1000); mode("0644"); };
@@ -60,6 +59,33 @@ files {
   tune { path("tune-host.sh"); mode("0755"); };
   backup { path("backup.sh"); mode("0755"); selinux("container_file_t"); };
   backup_status { path("backup-status.sh"); mode("0755"); };
+  backup_env { path("backup-env.sh"); mode("0644"); };
+  restore { path("restore.sh"); mode("0755"); };
+  backup_s3 { path("backup-s3.py"); mode("0755"); };
+  s3_access { path("backup_s3_access_key"); uid(0); gid(0); mode("0600"); optional(true); secret("backup_s3_access_key"); when { setting("backup_repo_type", "s3"); }; };
+  s3_secret { path("backup_s3_secret_key"); uid(0); gid(0); mode("0600"); optional(true); secret("backup_s3_secret_key"); when { setting("backup_repo_type", "s3"); }; };
+};
+constraints {
+  setting("backup_repo_type", "", "none", "nfs", "s3");
+  required {
+    setting("backup_nfs_path");
+    when { setting("backup_repo_type", "nfs"); };
+  };
+  pattern {
+    setting("backup_nfs_path");
+    re("^/");
+    when { setting("backup_repo_type", "nfs"); };
+  };
+  required {
+    setting("backup_s3_bucket");
+    when { setting("backup_repo_type", "s3"); };
+  };
+  integer {
+    setting("backup_max_count");
+    min(1);
+    default(7);
+    when { setting("backup_repo_type", "nfs", "s3"); };
+  };
 };
 kube {
   description("Prometheus");
@@ -75,6 +101,9 @@ backup {
   description("Prometheus TSDB snapshot");
   delay("20m");
   enabled_setting("backup");
+  status_when {
+    setting("backup_repo_type", "nfs", "s3");
+  };
 };
 secrets {
   admin_username { value("prometheus"); };
@@ -82,6 +111,16 @@ secrets {
   admin_password_bcrypt { bcrypt("admin_password"); };
   admin_password_sha256 { sha256("admin_password"); };
   admin_password_applied { sha256_once("admin_password"); };
+  backup_s3_access_key {
+    from_env("BACKUP_S3_ACCESS_KEY");
+    require();
+    when { setting("backup_repo_type", "s3"); };
+  };
+  backup_s3_secret_key {
+    from_env("BACKUP_S3_SECRET_KEY");
+    require();
+    when { setting("backup_repo_type", "s3"); };
+  };
 };
 hook hook_rotate_password {
   executed_on("cli")

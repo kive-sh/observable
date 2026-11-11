@@ -1,4 +1,4 @@
-.PHONY: start stop reload fix-certs-perms
+.PHONY: start stop reload fix-certs-perms restore
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
@@ -55,3 +55,8 @@ reload: fix-certs-perms require-unit-active
 	done; \
 	echo "reload: clickhouse certificate does not match ./certs/server.crt" >&2; \
 	exit 1
+
+# Restore RESTORE_RUN into RESTORE_AS (default kive_restore). Not part of the
+# backup timer.
+restore:
+	./restore.sh

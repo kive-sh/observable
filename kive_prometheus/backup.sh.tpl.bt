@@ -1,15 +1,37 @@
 #!/usr/bin/env bash
-# Prometheus admin API TSDB snapshot, then copy out of the live volume.
+# Prometheus admin API TSDB snapshot, published to nfs or s3, then removed from
+# the live volume. backup_repo_type none (default) exits 0. A copy left on the
+# job's own disk is not a backup.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+cd "$SCRIPT_DIR"
 trap '"${SCRIPT_DIR}/backup-status.sh" || true' EXIT
+
+REPO={{ printf "%q" (getOptional "vars/bucket/job/[[job_name]]" "backup_repo_type" 0) }}
+REPO=$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')
+FS_PATH={{ printf "%q" (trim (getOptional "vars/bucket/job/[[job_name]]" "backup_nfs_path" 0)) }}
+MAX_COUNT={{ printf "%q" (getOptional "vars/bucket/job/[[job_name]]" "backup_max_count" 0) }}
+MAX_COUNT=${MAX_COUNT:-7}
+
+if [ "$REPO" != "nfs" ] && [ "$REPO" != "s3" ]; then
+  echo "backup skipped: backup_repo_type is none"
+  exit 0
+fi
+# A missing mount must fail the run instead of filling the local disk.
+if [ "$REPO" = "nfs" ] && [ ! -d "$FS_PATH" ]; then
+  echo "backup: ${FS_PATH} is missing; mount the NFS export first" >&2
+  exit 1
+fi
+
+# shellcheck source=/dev/null
+. ./backup-env.sh
+
 PORT="{{ get "kive/bucket" "[[job_name]]_port_http" 0 }}"
 USER="{{ getSecret "admin_username" 0 }}"
 CRED_ID="{{ .BucketID }}-{{ .Job }}-admin_password"
 BLOB="${SCRIPT_DIR}/credstore/admin_password"
 CA="${SCRIPT_DIR}/certs/ca-trust.crt"
-DEST="${SCRIPT_DIR}/data/backups"
 HOST="{{ .WorkerIP }}"
 
 # The timer loads the credential. make backup runs this script directly.
@@ -27,18 +49,48 @@ else
   fi
   PASS="$(systemd-creds decrypt --newline=no --name="${CRED_ID}" "${BLOB}" - | tr -d '\r\n')"
 fi
-mkdir -p "${DEST}"
 
 body="$(curl -sf --cacert "${CA}" -u "${USER}:${PASS}" -XPOST "https://${HOST}:${PORT}/api/v1/admin/tsdb/snapshot")"
 name="$(printf '%s' "${body}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["data"]["name"])')"
+case "$name" in
+  ""|*/*|.*) echo "bad snapshot name: ${body}" >&2; exit 1 ;;
+esac
 src="${SCRIPT_DIR}/data/prometheus/snapshots/${name}"
+# The snapshot hard-links TSDB blocks. Left behind, it pins blocks that
+# compaction already dropped.
+cleanup() { rm -rf "$src"; "${SCRIPT_DIR}/backup-status.sh" || true; }
+trap cleanup EXIT
 if [ ! -d "${src}" ]; then
   echo "snapshot dir missing: ${src}" >&2
   echo "${body}" >&2
   exit 1
 fi
-stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-cp -a "${src}" "${DEST}/snapshot-${stamp}"
-# Keep the last 3 copies on the job volume.
-ls -1dt "${DEST}"/snapshot-* 2>/dev/null | tail -n +4 | xargs -r rm -rf
-echo "snapshot ok ${DEST}/snapshot-${stamp}"
+run_id="$(date -u +%Y%m%dT%H%M%SZ)"
+
+publish_nfs() {
+  local dest="${FS_PATH}/${run_id}"
+  # A half-copied run must not look like a backup.
+  rm -rf "${dest}.part"
+  mkdir -p "${dest}.part"
+  cp -a "${src}/." "${dest}.part/"
+  mv "${dest}.part" "$dest"
+  mapfile -t runs < <(find "$FS_PATH" -mindepth 1 -maxdepth 1 -type d ! -name '*.part' -printf '%f\n' | sort)
+  while [ "${#runs[@]}" -gt "$MAX_COUNT" ]; do
+    echo "backup: drop ${runs[0]}"
+    rm -rf "${FS_PATH}/${runs[0]}"
+    runs=("${runs[@]:1}")
+  done
+}
+
+publish_s3() {
+  s3_env
+  python3 ./backup-s3.py put-dir "$src" "$run_id"
+  python3 ./backup-s3.py prune "$MAX_COUNT" "$run_id"
+}
+
+if [ "$REPO" = "nfs" ]; then
+  publish_nfs
+else
+  publish_s3
+fi
+echo "backup ok ${run_id}"

@@ -1,4 +1,4 @@
-.PHONY: start stop fix-certs-perms
+.PHONY: start stop fix-certs-perms restore
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
@@ -25,3 +25,8 @@ quadlet-before-install::
 	done
 
 start: fix-certs-perms
+
+# Swap the TSDB for RESTORE_RUN. Run make stop first. Not part of the backup
+# timer.
+restore:
+	./restore.sh

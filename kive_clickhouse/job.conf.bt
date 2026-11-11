@@ -1,4 +1,4 @@
-version("1.2.1")
+version("1.3.0")
 deployment_priority(1)
 reload_globs("certs/**")
 description("Dedicated ClickHouse for kive_node_agent logs (kive.logs)")
@@ -64,6 +64,33 @@ files {
   prom { path("clickhouse-prometheus.xml"); selinux("container_file_t"); };
   security { path("clickhouse-security.xml"); selinux("container_file_t"); };
   backup_status { path("backup-status.sh"); mode("0755"); };
+  backup_env { path("backup-env.sh"); mode("0644"); };
+  restore { path("restore.sh"); mode("0755"); };
+  backup_s3 { path("backup-s3.py"); mode("0755"); };
+  s3_access { path("backup_s3_access_key"); uid(0); gid(0); mode("0600"); optional(true); secret("backup_s3_access_key"); when { setting("backup_repo_type", "s3"); }; };
+  s3_secret { path("backup_s3_secret_key"); uid(0); gid(0); mode("0600"); optional(true); secret("backup_s3_secret_key"); when { setting("backup_repo_type", "s3"); }; };
+};
+constraints {
+  setting("backup_repo_type", "", "none", "nfs", "s3");
+  required {
+    setting("backup_nfs_path");
+    when { setting("backup_repo_type", "nfs"); };
+  };
+  pattern {
+    setting("backup_nfs_path");
+    re("^/");
+    when { setting("backup_repo_type", "nfs"); };
+  };
+  required {
+    setting("backup_s3_bucket");
+    when { setting("backup_repo_type", "s3"); };
+  };
+  integer {
+    setting("backup_max_count");
+    min(1);
+    default(7);
+    when { setting("backup_repo_type", "nfs", "s3"); };
+  };
 };
 scrape {
   metrics {
@@ -90,9 +117,22 @@ backup {
   description("ClickHouse backup");
   delay("25m");
   enabled_setting("backup");
+  status_when {
+    setting("backup_repo_type", "nfs", "s3");
+  };
 };
 secrets {
   clickhouse_password { generate(24); };
+  backup_s3_access_key {
+    from_env("BACKUP_S3_ACCESS_KEY");
+    require();
+    when { setting("backup_repo_type", "s3"); };
+  };
+  backup_s3_secret_key {
+    from_env("BACKUP_S3_SECRET_KEY");
+    require();
+    when { setting("backup_repo_type", "s3"); };
+  };
 };
 hook hook_list_backups {
   executed_on("cli")
