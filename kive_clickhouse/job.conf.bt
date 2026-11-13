@@ -1,4 +1,4 @@
-version("1.3.0")
+version("1.3.1")
 deployment_priority(1)
 reload_globs("certs/**")
 description("Dedicated ClickHouse for kive_node_agent logs (kive.logs)")
@@ -6,7 +6,7 @@ selectors("[[job_name]]")
 max_concurrent_restarts(1)
 max_concurrent_starts(1)
 resources {
-  memory { min("1024 mb"); max("8192 mb"); };
+  memory { min("2048 mb"); max("8192 mb"); };
   cpu { min("600 mhz"); max("4800 mhz"); };
   ports {
     [[job_name]]_port_https { protocol("https"); };
@@ -20,7 +20,7 @@ metrics_acl {
 };
 health_check {
   timeout_seconds(5);
-  wait { attempts(90); interval_seconds(2); };
+  wait { attempts(120); interval_seconds(2); };
   liveness {
     unit();
   };
@@ -106,7 +106,7 @@ scrape {
 };
 kube {
   description("ClickHouse");
-  start_sec(180);
+  start_sec(240);
   stop_sec(70);
   oom_score(400);
   nofile(262144);
@@ -135,5 +135,8 @@ secrets {
   };
 };
 hook hook_list_backups {
+  executed_on("cli")
+}
+hook hook_test_metrics_check {
   executed_on("cli")
 }

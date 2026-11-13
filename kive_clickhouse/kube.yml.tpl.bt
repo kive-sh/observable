@@ -50,7 +50,7 @@ spec:
           value: "0"
         # Official image entrypoint chowns /var/lib/clickhouse as root. This
         # pod drops CAP_CHOWN, so run as kive (1000) and skip that chown.
-        # Host Makefile already chowns the data dir.
+        # Host make start runs fix-data-perms on ./data/clickhouse.
         - name: CLICKHOUSE_DO_NOT_CHOWN
           value: "1"
       securityContext:

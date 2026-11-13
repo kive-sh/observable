@@ -1,14 +1,21 @@
-.PHONY: start stop reload fix-certs-perms restore
+.PHONY: start stop reload fix-certs-perms fix-data-perms restore
 
 PREFIX := [[bucket_id]]
 JOB := [[job_name]]
 # Deploy locks data/clickhouse to kive uid 1000 mode 0700 and labels container_file_t.
-# Existing data owned by 101 needs one chown before the first start on this image:
-#   chown -R 1000:1000 ./data ./certs
 CLICKHOUSE_UID := 1000
 CLICKHOUSE_GID := 1000
 REQUIRE_FILES := certs/server.crt certs/server.key certs/ca-trust.crt
 include quadlet.mk
+
+fix-data-perms:
+	@mkdir -p ./data/clickhouse/backups ./data/clickhouse/tmp
+	@chown -R $(CLICKHOUSE_UID):$(CLICKHOUSE_GID) ./data/clickhouse
+	@chmod 0700 ./data/clickhouse
+	@chmod 0700 ./data/clickhouse/backups ./data/clickhouse/tmp 2>/dev/null || true
+	@if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
+		chcon -R -t container_file_t -l s0 ./data/clickhouse || true; \
+	fi
 
 fix-certs-perms: require-files
 	@chmod 0755 ./certs
@@ -23,10 +30,10 @@ fix-certs-perms: require-files
 		setpriv --reuid=$(CLICKHOUSE_UID) --regid=$(CLICKHOUSE_GID) --clear-groups -- test -r ./certs/server.key || { echo "server.key not readable by uid $(CLICKHOUSE_UID)" >&2; exit 1; }; \
 	fi
 
-start: fix-certs-perms
+start: fix-certs-perms fix-data-perms
 
 # Cert-only deploy. Re-open TLS by path. Do not restart the unit.
-reload: fix-certs-perms require-unit-active
+reload: fix-certs-perms fix-data-perms require-unit-active
 	@command -v openssl >/dev/null || { echo "reload: openssl is required" >&2; exit 1; }; \
 	command -v curl >/dev/null || { echo "reload: curl is required" >&2; exit 1; }; \
 	port=$$(sed -n 's/.*<https_port>\([0-9][0-9]*\)<\/https_port>.*/\1/p' clickhouse-ports.xml | head -1); \
@@ -34,6 +41,7 @@ reload: fix-certs-perms require-unit-active
 	[ -n "$$port" ] && [ -n "$$pass" ] || { echo "reload: missing https port or password" >&2; exit 1; }; \
 	want=$$(openssl x509 -in ./certs/server.crt -noout -fingerprint -sha256 | awk -F= '{print $$2}'); \
 	i=0; \
+	reloaded=0; \
 	while [ "$$i" -lt 30 ]; do \
 		chmod 0644 ./certs/server.crt ./certs/ca-trust.crt; \
 		chmod 0640 ./certs/server.key; \
@@ -43,16 +51,24 @@ reload: fix-certs-perms require-unit-active
 			chcon -R -t container_file_t -l s0 ./certs || true; \
 		fi; \
 		touch ./certs/server.crt ./certs/server.key; \
-		curl -fsS -k --user "default:$$pass" "https://127.0.0.1:$$port/" --data-binary "SYSTEM RELOAD CONFIG" >/dev/null \
-			|| { echo "reload: SYSTEM RELOAD CONFIG failed" >&2; exit 1; }; \
-		got=$$(openssl s_client -connect "127.0.0.1:$$port" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | awk -F= '{print $$2}'); \
-		if [ -n "$$got" ] && [ "$$got" = "$$want" ]; then \
-			echo "reload: clickhouse presents the new server certificate"; \
-			exit 0; \
+		if curl -fsS -k --max-time 5 "https://127.0.0.1:$$port/ping" >/dev/null 2>&1; then \
+			if curl -fsS -k --max-time 15 --user "default:$$pass" "https://127.0.0.1:$$port/" --data-binary "SYSTEM RELOAD CONFIG" >/dev/null 2>&1; then \
+				reloaded=1; \
+			fi; \
+			got=$$(openssl s_client -connect "127.0.0.1:$$port" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | awk -F= '{print $$2}'); \
+			if [ -n "$$got" ] && [ "$$got" = "$$want" ]; then \
+				echo "reload: clickhouse presents the new server certificate"; \
+				exit 0; \
+			fi; \
 		fi; \
 		i=$$((i + 1)); \
 		sleep 1; \
 	done; \
+	if [ "$$reloaded" = 0 ]; then \
+		echo "reload: HTTPS listener not ready after 30s, restarting unit" >&2; \
+		$(SYSTEMCTL) restart "$(UNIT)" || { $(JOURNALCTL) -u "$(UNIT)" -n 80 --no-pager >&2; exit 1; }; \
+		exit 0; \
+	fi; \
 	echo "reload: clickhouse certificate does not match ./certs/server.crt" >&2; \
 	exit 1
 

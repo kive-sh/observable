@@ -24,6 +24,10 @@ sudo journalctl -u <bucket_id>-kive_clickhouse.service -n 100 --no-pager
 CID=$(sudo podman ps --format '{{.ID}} {{.Names}}' | awk '/kive_clickhouse/ {print $1; exit}')
 sudo podman inspect "$CID" \
   --format 'state={{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}}'
+sudo podman logs "$CID" 2>&1 | tail -50
+sudo podman logs --previous "$CID" 2>&1 | tail -50
+ls -la ./data/clickhouse
+make -s fix-data-perms
 df -h ./data/clickhouse
 ```
 
@@ -47,7 +51,9 @@ curl -sS "http://${IP}:${CH_METRICS}/metrics" | head
 
 ## Common causes
 
-- ClickHouse container crashed or OOMKilled
+- ClickHouse container crashed or OOMKilled (empty `podman logs` — check
+  `journalctl -u <bucket>-kive_clickhouse.service` and `podman logs --previous`)
+- `./data/clickhouse` not uid 1000 (`CLICKHOUSE_DO_NOT_CHOWN=1`; run `make fix-data-perms`)
 - Data directory `./data/clickhouse` corrupt or disk full
 - Missing / unreadable TLS files under `./certs`
 - Wrong / missing `clickhouse_password` secret after rebuild

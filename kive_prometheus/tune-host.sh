@@ -11,7 +11,7 @@ LEGACY_THP_SCRIPT="/usr/local/lib/kive/prometheus-thp.sh"
 LEGACY_THP_SERVICE="/etc/systemd/system/kive-prometheus-thp.service"
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "tune-host.sh: host sysctl and limits skipped (rootless Podman); apply them on the host before start" >&2
+  echo "tune-host.sh: host sysctl and limits skipped (rootless Podman, no passwordless sudo); apply them on the host before start" >&2
   exit 0
 fi
 

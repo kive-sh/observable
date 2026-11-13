@@ -102,6 +102,7 @@ Hooks:
 | Hook | When | Description |
 |------|------|-------------|
 | `hook_plan_order` | pre_deploy, cli | Fail if ClickHouse job has no workers |
+| `hook_test_metrics_check` | cli | GET `/metrics` on every worker. The agent must report `kive_node_agent_docker_up 1` and `kive_node_agent_clickhouse_up 1`. The log line is `metrics ok` |
 
 ```bash
 kive hooks hook_plan_order kive_node_agent

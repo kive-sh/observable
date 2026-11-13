@@ -3,7 +3,7 @@
 Dedicated ClickHouse for **`kive_node_agent`** log storage. Receives HTTPS
 inserts into `kive.logs` (Observe contract) from agents on every worker.
 
-**Version:** 1.3.0 (ClickHouse `<image_registry>/clickhouse:26.8-golden2`)
+**Version:** 1.3.1 (ClickHouse `<image_registry>/clickhouse:26.8-golden2`)
 
 ## Role in the stack
 
@@ -30,7 +30,7 @@ kive job create kive_clickhouse --job-template=kive_clickhouse
 | Setting | Value |
 |---------|-------|
 | Selector | `kive_clickhouse` (label **one** worker) |
-| Memory | min `1024 mb`, max `8192 mb` |
+| Memory | min `2048 mb`, max `8192 mb` |
 | Recommended reservation | `2048 mb`, `1200 mhz` |
 | Ports | `<job>_port_https`, `<job>_port_metrics`, `<job>_port_backup` |
 
@@ -62,28 +62,32 @@ the `secrets` block when the key is empty).
 TLS: kive-issued `./certs/server.crt`, `server.key`, `ca-trust.crt` (manifest
 `certs { server }`). Agents mount only `ca-trust.crt` and verify the server
 cert by IP SAN. A deploy that changes only files under `certs/` runs
-`make reload`, which executes `SYSTEM RELOAD CONFIG` so ClickHouse re-opens
-the certificate, key, and CA. `make start` / `make restart` still restart
-the unit when anything else changes.
+`make reload`, which waits for HTTPS `/ping`, runs `SYSTEM RELOAD CONFIG`
+so ClickHouse re-opens the certificate, key, and CA, and retries for up to
+30s. If HTTPS is still down, reload restarts the unit instead of failing
+deploy. `make start` / `make restart` still restart the unit when anything
+else changes.
 
 ## Key files
 
 | File | Purpose |
 |------|---------|
 | `job.conf.bt` | Ports, certs, health check, secrets and list-backups hooks |
-| `kube.yml.tpl.bt` | Kubernetes Pod spec: ClickHouse on host network as kive uid 1000. Existing data owned by 101 needs one `chown -R 1000:1000 ./data ./certs` |
+| `kube.yml.tpl.bt` | Kubernetes Pod spec: ClickHouse on host network as kive uid 1000 |
 | `kube` block | Quadlet unit that plays `kube.yml` |
 | `clickhouse-*.xml.tpl.bt` | HTTPS-only listeners, memory caps, kive_agent ACL |
 | `scrape` block | `/metrics` on `_port_metrics` and the backup port |
 | `_prometheus/alerts/alerts.yaml.bt` | Availability, capacity, missing backup |
 | `secrets` block | Generate `clickhouse_password` once |
 | `_hooks/hook_list_backups/hook.wasm` | List backup runs on the NFS path or under the S3 prefix |
+| `_hooks/hook_test_metrics_check/hook.wasm` | GET server and backup `/metrics`. The server must include `ClickHouseAsyncMetrics_Uptime` (or the older `ClickHouseMetrics_Uptime`). The log line is `metrics ok` |
 
 ## Hooks
 
 | Hook | When | Description |
 |------|------|-------------|
 | `hook_list_backups` | cli | List backup runs, newest first, on the NFS path or under the S3 prefix. Prints `backups: off` when `backup_repo_type` is `none` or unset |
+| `hook_test_metrics_check` | cli | GET server and backup `/metrics` on every worker. The server must include `ClickHouseAsyncMetrics_Uptime` (or the older `ClickHouseMetrics_Uptime`). Backup stays one exposition sample. The log line is `metrics ok` |
 
 ```bash
 kive hooks hook_list_backups kive_clickhouse

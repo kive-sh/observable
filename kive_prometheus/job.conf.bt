@@ -139,3 +139,6 @@ secrets {
 hook hook_rotate_password {
   executed_on("cli")
 }
+hook hook_test_metrics_check {
+  executed_on("cli")
+}

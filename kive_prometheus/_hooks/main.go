@@ -19,8 +19,13 @@ func main() {
 	case "hook_health_check":
 		code = health()
 	default:
-		fmt.Fprintf(os.Stderr, "unknown hook %s\n", kivewasm.HookName())
-		code = 1
+		extra, ok := dispatchExtra(kivewasm.HookName())
+		if !ok {
+			fmt.Fprintf(os.Stderr, "unknown hook %s\n", kivewasm.HookName())
+			code = 1
+			break
+		}
+		code = extra
 	}
 	os.Exit(code)
 }

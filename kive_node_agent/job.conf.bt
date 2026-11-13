@@ -69,3 +69,6 @@ hook hook_plan_order {
     config { min_version("1.1.0"); };
   };
 }
+hook hook_test_metrics_check {
+  executed_on("cli")
+}

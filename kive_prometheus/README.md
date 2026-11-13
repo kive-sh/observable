@@ -4,7 +4,7 @@ Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, 
 
 **Version:** 1.5.0
 
-Image: `<image_registry>/prometheus:2.55.1-golden2` (user kive uid 1000). Existing data owned by 65534 needs one `chown -R 1000:1000 ./data ./certs` before the first start on this image.
+Image: `<image_registry>/prometheus:2.55.1-golden2` (user kive uid 1000).
 `latest` is published as a convenience alias but is not used for deployment.
 
 ```bash
@@ -167,6 +167,7 @@ No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs. Th
 | Hook | When | Description |
 |------|------|-------------|
 | `hook_rotate_password` | cli | Set `rotate_password=requested` for the next deploy (`kive secrets rotate` does the same) |
+| `hook_test_metrics_check` | cli | GET `https` `/metrics` with the admin password, and backup `/metrics`, on every worker. Prometheus must report `prometheus_ready 1`. Backup stays one exposition sample. The log line is `metrics ok` |
 
 Manifest liveness is `unit()`, which checks that `<bucket_id>-<job>.service` is active.
 `[[bucket_id]]` is filled from the catalog when the probe runs.
