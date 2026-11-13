@@ -1,4 +1,4 @@
-version("1.5.0")
+version("1.5.1")
 deployment_priority(1)
 description("Prometheus metrics server (scrape aggregation, alerts, remote write)")
 selectors("[[job_name]]")
