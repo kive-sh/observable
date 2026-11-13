@@ -1,6 +1,7 @@
 #!/bin/sh
-# Build public job zips for this kit. Version comes from version() in the manifest.
-# Source trees are not edited. Output is dist/<job>-<version>.zip and dist/index.json.
+# Build the public Observe zip. The stack version comes from VERSION.
+# Source trees are not edited. Output is dist/observe-<version>.zip and dist/index.json.
+# Each job directory keeps its own version() line.
 # KIVE_GO, when set, is the engine checkout used to rebuild public WASM.
 set -eu
 cd "$(dirname "$0")/.."
@@ -130,6 +131,13 @@ for hooks in "$stage"/*/_hooks; do
 		echo "public-zip: public wasm still contains hook_test_replicate_check" >&2
 		exit 1
 	fi
+	for wasm in "$hooks"/*/hook.wasm; do
+		[ -f "$wasm" ] || continue
+		if grep -a -F -q 'hook_test_metrics_check' "$wasm"; then
+			echo "public-zip: public wasm still contains hook_test_metrics_check" >&2
+			exit 1
+		fi
+	done
 done
 
 if find "$stage" -type d -name 'hook_test_*' | grep -q .; then
@@ -141,12 +149,14 @@ if grep -R -n --include='job.conf*' 'hook hook_test_' "$stage"; then
 	exit 1
 fi
 
-python3 - "$stage" "$out" <<'PY'
+python3 - "$root" "$stage" "$out" <<'PY'
 import hashlib, json, os, pathlib, re, sys, zipfile
 
-stage = pathlib.Path(sys.argv[1])
-out = pathlib.Path(sys.argv[2])
-version_re = re.compile(r'^version\("([^"]+)"\)', re.M)
+root = pathlib.Path(sys.argv[1])
+stage = pathlib.Path(sys.argv[2])
+out = pathlib.Path(sys.argv[3])
+order = ("kive_prometheus", "kive_clickhouse", "kive_node_agent")
+version_re = re.compile(r"\d+(?:\.\d+)*")
 
 def manifest_of(job_dir: pathlib.Path) -> pathlib.Path:
     manifest = job_dir / "job.conf.bt"
@@ -157,12 +167,14 @@ def manifest_of(job_dir: pathlib.Path) -> pathlib.Path:
         return manifest
     raise SystemExit(f"public-zip: missing manifest in {job_dir}")
 
-def read_version(job_dir: pathlib.Path) -> str:
-    manifest = manifest_of(job_dir)
-    match = version_re.search(manifest.read_text())
-    if not match:
-        raise SystemExit(f"public-zip: no version() in {manifest}")
-    return match.group(1)
+def read_bundle_version() -> str:
+    path = root / "VERSION"
+    if not path.is_file():
+        raise SystemExit(f"public-zip: missing {path}")
+    version = path.read_text().strip()
+    if not version_re.fullmatch(version):
+        raise SystemExit(f"public-zip: invalid version in {path}")
+    return version
 
 def add_tree(archive: zipfile.ZipFile, job_dir: pathlib.Path, root_name: str) -> None:
     for dirpath, dirnames, filenames in os.walk(job_dir, followlinks=False):
@@ -182,26 +194,31 @@ def add_tree(archive: zipfile.ZipFile, job_dir: pathlib.Path, root_name: str) ->
                 continue
             archive.write(path, arc)
 
-jobs = sorted(path for path in stage.iterdir() if path.is_dir())
-if not jobs:
-    raise SystemExit(f"public-zip: no staged jobs in {stage}")
+staged = {path.name: path for path in stage.iterdir() if path.is_dir()}
+missing = [name for name in order if name not in staged]
+extra = sorted(set(staged) - set(order))
+if missing or extra:
+    raise SystemExit(
+        "public-zip: expected "
+        + ", ".join(order)
+        + f"; missing {missing or 'none'}; extra {extra or 'none'}"
+    )
+for name in order:
+    manifest_of(staged[name])
 
-entries = []
-for job_dir in jobs:
-    version = read_version(job_dir)
-    job = job_dir.name
-    zip_name = f"{job}-{version}.zip"
-    zip_path = out / zip_name
-    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        add_tree(archive, job_dir, job)
-    entries.append({
-        "job": job,
-        "version": version,
-        "zip": zip_name,
-        "bytes": zip_path.stat().st_size,
-        "sha256": hashlib.sha256(zip_path.read_bytes()).hexdigest(),
-    })
-
-(out / "index.json").write_text(json.dumps({"jobs": entries}, indent=2) + "\n")
-print(f"public-zip: {len(entries)} jobs in {out}")
+version = read_bundle_version()
+zip_name = f"observe-{version}.zip"
+zip_path = out / zip_name
+with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+    for name in order:
+        add_tree(archive, staged[name], name)
+entry = {
+    "job": "observe",
+    "version": version,
+    "zip": zip_name,
+    "bytes": zip_path.stat().st_size,
+    "sha256": hashlib.sha256(zip_path.read_bytes()).hexdigest(),
+}
+(out / "index.json").write_text(json.dumps({"jobs": [entry]}, indent=2) + "\n")
+print(f"public-zip: observe {version} in {out}")
 PY

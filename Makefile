@@ -1,4 +1,4 @@
-# Public job zips named from version() in the job manifest.
+# One public zip, observe-<version>.zip. The version is the stack release in VERSION.
 # KIVE_GO is the engine checkout used to rebuild public hook modules.
 KIVE_GO ?= $(abspath $(CURDIR)/../../kive-go)
 
