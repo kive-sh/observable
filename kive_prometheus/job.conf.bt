@@ -87,6 +87,20 @@ constraints {
     when { setting("backup_repo_type", "nfs", "s3"); };
   };
 };
+connect {
+  ui {
+    title("Prometheus");
+    role("primary");
+    port("[[job_name]]_port_http");
+    endpoint("each");
+    tls("verify-ca");
+    client_cert(false);
+    user_secret("admin_username");
+    password_secret("admin_password");
+    reachable("any");
+    snippets("_connect/ui.md");
+  };
+};
 kube {
   description("Prometheus");
   start_sec(180);
