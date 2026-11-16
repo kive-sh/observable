@@ -15,9 +15,9 @@ podman pull ghcr.io/kive-sh/prometheus:2.55.1-golden2
 
 ```bash
 kive job create kive_prometheus --job-template=kive_prometheus
-# other folder name — ports/selectors follow [[job_name]]:
-kive job create metrics --job-template=kive_prometheus
 ```
+
+The job folder must be `kive_prometheus`. The manifest sets `name("kive_prometheus")`, so another folder name fails `kive job create --job-template` and `kive build`.
 
 Kive treats any job that ships `prometheus.yml` (plain / `.bt` / `.tpl` / `.tpl.bt`) as the Prometheus **server**. Label workers with the job folder name (default selector).
 

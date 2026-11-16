@@ -25,6 +25,8 @@ stack can deploy on its own.
 kive job create kive_clickhouse --job-template=kive_clickhouse
 ```
 
+The job folder must be `kive_clickhouse` (`name("kive_clickhouse")` in the manifest).
+
 ## Placement
 
 | Setting | Value |

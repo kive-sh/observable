@@ -34,6 +34,8 @@ kive job create kive_clickhouse --job-template=kive_clickhouse
 kive job create kive_node_agent --job-template=kive_node_agent
 ```
 
+Each job folder must match its manifest `name(...)` (`kive_clickhouse`, `kive_node_agent`).
+
 ## Placement
 
 | Setting | Value |

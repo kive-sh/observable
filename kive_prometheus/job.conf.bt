@@ -1,4 +1,5 @@
 version("1.5.1")
+name("kive_prometheus")
 deployment_priority(1)
 description("Prometheus metrics server (scrape aggregation, alerts, remote write)")
 selectors("[[job_name]]")
