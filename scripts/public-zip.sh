@@ -30,6 +30,7 @@ for job_path in "$root"/*/; do
 		--exclude 'kit.test.conf' \
 		--exclude '*_test.go' \
 		--exclude 'hook_test_*' \
+		--exclude 'dev/state/' \
 		"$job_path" "$stage/$job/"
 	found=$((found + 1))
 done
@@ -142,6 +143,10 @@ done
 
 if find "$stage" -type d -name 'hook_test_*' | grep -q .; then
 	echo "public-zip: staged tree still has hook_test_* directories" >&2
+	exit 1
+fi
+if find "$stage" -type d -path '*/dev/state' | grep -q .; then
+	echo "public-zip: staged tree still has dev/state" >&2
 	exit 1
 fi
 if grep -R -n --include='job.conf*' 'hook hook_test_' "$stage"; then
