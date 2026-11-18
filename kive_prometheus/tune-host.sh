@@ -11,8 +11,11 @@ LEGACY_THP_SCRIPT="/usr/local/lib/kive/prometheus-thp.sh"
 LEGACY_THP_SERVICE="/etc/systemd/system/kive-prometheus-thp.service"
 
 if [ "$(id -u)" -ne 0 ]; then
-  echo "tune-host.sh: host sysctl and limits skipped (rootless Podman, no passwordless sudo); apply them on the host before start" >&2
-  exit 0
+  if ! sudo -n true >/dev/null 2>&1; then
+    echo "tune-host.sh: passwordless sudo is required" >&2
+    exit 1
+  fi
+  exec sudo -n -- "$0" "$@"
 fi
 
 # Previous deploys enabled a host-wide oneshot. Drop it; do not rmdir
@@ -47,13 +50,8 @@ else
   echo "tune-host: warning: wrote ${SYSCTL_DROPIN} but could not reload sysctl" >&2
 fi
 
-cat > "${LIMITS_DROPIN}" <<'EOF'
-# kive prometheus — raise process FD/nproc ceilings (scrape + remote write)
-* soft nofile 65536
-* hard nofile 65536
-* soft nproc 65536
-* hard nproc 65536
-EOF
-echo "tune-host: wrote ${LIMITS_DROPIN}"
+# Rootless pods take their limits from the user@.service drop-in on the worker.
+# An older per-kit limits.d file overrode other kits on a shared host.
+rm -f "${LIMITS_DROPIN}"
 
 echo "tune-host: done (file-max=$(sysctl -n fs.file-max 2>/dev/null || echo '?'))"

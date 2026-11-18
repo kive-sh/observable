@@ -49,7 +49,7 @@ the same change.
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
 | **Backups** | Daily TSDB snapshot, off by default | `backup_repo_type` `nfs` or `s3`, newest `backup_max_count` (7) kept. Alert when the newest run is gone or older than 30 hours |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden2` |
-| **Host OS** | FD ceilings, shared TCP baseline; THP off on unit start | `tune-host.sh` on `make start`/`restart`; Quadlet `ExecStartPre` writes THP `never` |
+| **Host OS** | Shared TCP baseline; THP off on unit start | `tune-host.sh` on `make start`/`restart`; Quadlet `ExecStartPre` writes THP `never` |
 
 **Recommended reservation** — `job kive_prometheus { memory(...) }` is the RAM **available to
 Prometheus**, not whole VM RAM (OS/coroot are already excluded). Both
@@ -182,7 +182,7 @@ Readiness is an `https` probe of `/-/healthy` with `basic_auth` (`admin_password
 | `kube` block | Quadlet unit that plays `kube.yml`; `thp(true)` sets THP `never` |
 | `prometheus.yml.tpl.bt` | Self-scrape (`kive_job` label) + global scrape caps + `{{ scrapeConfigs }}` / `{{ ruleFiles }}` |
 | `web.config.yml.tpl` | TLS server certificate and basic auth users |
-| `tune-host.sh` | Host FD ceilings and the shared TCP baseline; removes leftover `kive-prometheus-thp.service` |
+| `tune-host.sh` | The shared TCP baseline; removes leftover `kive-prometheus-thp.service` |
 | `_prometheus/` | Self-alerts (availability, TSDB pressure, WAL/compaction, missing backup), Observe `health.js` plugin, runbooks |
 
 After changing any job’s `_prometheus/alerts` or `scrape` block, rebuild and
