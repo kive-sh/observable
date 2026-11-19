@@ -1,4 +1,4 @@
-version("1.5.1")
+version("1.5.2")
 name("kive_prometheus")
 deployment_priority(1)
 description("Prometheus metrics server (scrape aggregation, alerts, remote write)")
@@ -57,7 +57,6 @@ files {
   kube { path("kube.yml"); selinux("container_file_t"); };
   hash { path("admin_password.sha256"); uid(0); gid(0); mode("0600"); secret("admin_password_sha256"); };
   metrics { path("metrics-acl.sh"); mode("0755"); };
-  tune { path("tune-host.sh"); mode("0755"); };
   backup { path("backup.sh"); mode("0755"); selinux("container_file_t"); };
   backup_status { path("backup-status.sh"); mode("0755"); };
   backup_env { path("backup-env.sh"); mode("0644"); };
@@ -101,6 +100,9 @@ connect {
     reachable("any");
     snippets("_connect/ui.md");
   };
+};
+host {
+  profile(1);
 };
 kube {
   description("Prometheus");

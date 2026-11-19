@@ -2,7 +2,7 @@
 
 Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, evaluates alert rules, and accepts remote write over an authenticated HTTPS endpoint. It does not demand ZooKeeper, Postgres, or HAProxy. `deployment_priority(1)` ranks this job, ClickHouse, and the node agent before every default-priority job (`0`); ClickHouse still deploys before the node agent because the agent demands it.
 
-**Version:** 1.5.1
+**Version:** 1.5.2
 
 Image: `<image_registry>/prometheus:2.55.1-golden2` (user kive uid 1000).
 `latest` is published as a convenience alias but is not used for deployment.
@@ -49,7 +49,7 @@ the same change.
 | **Self-monitor** | Alerts | `_prometheus/alerts` |
 | **Backups** | Daily TSDB snapshot, off by default | `backup_repo_type` `nfs` or `s3`, newest `backup_max_count` (7) kept. Alert when the newest run is gone or older than 30 hours |
 | **Image** | Golden registry image | `<image_registry>/prometheus:2.55.1-golden2` |
-| **Host OS** | Shared TCP baseline; THP off on unit start | `tune-host.sh` on `make start`/`restart`; Quadlet `ExecStartPre` writes THP `never` |
+| **Host requirements** | kive host profile v1 | **`kive worker setup`**; deploy checks `profile(1)` only |
 
 **Recommended reservation** — `job kive_prometheus { memory(...) }` is the RAM **available to
 Prometheus**, not whole VM RAM (OS/coroot are already excluded). Both
@@ -146,11 +146,9 @@ curl --cacert ./certs/ca-trust.crt \
   -u "$USER:$PASS" "https://kive_prometheus:${PORT}/-/healthy"
 ```
 
-## Host OS tuning
+## Host requirements
 
-`make start` / `make restart` run `tune-host.sh` as root before starting the
-unit.
-No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs. The TCP baseline matches every other kit so co-located drop-ins do not disagree:
+Run **`kive worker setup`** on workers after bucket init. The shared TCP baseline and THP `never` (`kive-thp.service`) come from the host profile, not `make start`:
 
 | Setting | Value |
 |---------|-------|
@@ -160,7 +158,7 @@ No `vm.overcommit_*` / dirty-ratio changes — those belong to database jobs. Th
 | `net.ipv4.tcp_tw_reuse` | 1 |
 | `tcp_keepalive_time` / `intvl` / `probes` | 60 / 10 / 6 |
 | `nofile` / `nproc` | soft/hard `65536` |
-| Transparent Huge Pages | `never` (Quadlet `ExecStartPre`; no extra systemd unit) |
+| Transparent Huge Pages | `never` (`kive-thp.service` from worker setup) |
 
 ## Hooks
 
@@ -182,7 +180,7 @@ Readiness is an `https` probe of `/-/healthy` with `basic_auth` (`admin_password
 | `kube` block | Quadlet unit that plays `kube.yml`; `thp(true)` sets THP `never` |
 | `prometheus.yml.tpl.bt` | Self-scrape (`kive_job` label) + global scrape caps + `{{ scrapeConfigs }}` / `{{ ruleFiles }}` |
 | `web.config.yml.tpl` | TLS server certificate and basic auth users |
-| `tune-host.sh` | The shared TCP baseline; removes leftover `kive-prometheus-thp.service` |
+| `host {}` in `job.conf` | Requires host profile v1 (applied by **`kive worker setup`**) |
 | `_prometheus/` | Self-alerts (availability, TSDB pressure, WAL/compaction, missing backup), Observe `health.js` plugin, runbooks |
 
 After changing any job’s `_prometheus/alerts` or `scrape` block, rebuild and

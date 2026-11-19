@@ -6,7 +6,7 @@ process connects to which process (`kive.processes`, `kive.connections`), and
 exposes Coroot-compatible host/container metrics on `/metrics`. It demands
 ClickHouse only — not ZooKeeper, Postgres, or HAProxy.
 
-**Version:** 1.1.1
+**Version:** 1.1.2
 
 Image: `<image_registry>/kive_node_agent:latest` (tag `1.1.0` is not
 published). Set `image_registry` in `workspace/bucket.conf` (defaults to

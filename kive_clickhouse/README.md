@@ -3,7 +3,7 @@
 Dedicated ClickHouse for **`kive_node_agent`** log storage. Receives HTTPS
 inserts into `kive.logs` (Observe contract) from agents on every worker.
 
-**Version:** 1.3.1 (ClickHouse `<image_registry>/clickhouse:26.8-golden2`)
+**Version:** 1.3.2 (ClickHouse `<image_registry>/clickhouse:26.8-golden2`)
 
 ## Role in the stack
 
@@ -81,8 +81,8 @@ else changes.
 | `scrape` block | `/metrics` on `_port_metrics` and the backup port |
 | `_prometheus/alerts/alerts.yaml.bt` | Availability, capacity, missing backup |
 | `secrets` block | Generate `clickhouse_password` once |
-| `_hooks/hook_list_backups/hook.wasm` | List backup runs on the NFS path or under the S3 prefix |
-| `_hooks/hook_test_metrics_check/hook.wasm` | GET server and backup `/metrics`. The server must include `ClickHouseAsyncMetrics_Uptime` (or the older `ClickHouseMetrics_Uptime`). The log line is `metrics ok` |
+| `hook_list_backups` in `_hooks/hook.wasm` | List backup runs on the NFS path or under the S3 prefix |
+| `hook_test_metrics_check` in `_hooks/hook.wasm` | GET server and backup `/metrics`. The server must include `ClickHouseAsyncMetrics_Uptime` (or the older `ClickHouseMetrics_Uptime`). The log line is `metrics ok` |
 
 ## Hooks
 
