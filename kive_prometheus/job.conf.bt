@@ -101,9 +101,6 @@ connect {
     snippets("_connect/ui.md");
   };
 };
-host {
-  profile(1);
-};
 kube {
   description("Prometheus");
   start_sec(180);
