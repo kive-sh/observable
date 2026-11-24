@@ -159,6 +159,7 @@ stage = pathlib.Path(sys.argv[2])
 out = pathlib.Path(sys.argv[3])
 order = ("kive_prometheus", "kive_clickhouse", "kive_node_agent")
 version_re = re.compile(r"\d+(?:\.\d+)*")
+min_kive_re = re.compile(r'^min_kive_version\("([^"]*)"\)', re.M)
 
 def manifest_of(job_dir: pathlib.Path) -> pathlib.Path:
     manifest = job_dir / "job.conf.bt"
@@ -177,6 +178,34 @@ def read_bundle_version() -> str:
     if not version_re.fullmatch(version):
         raise SystemExit(f"public-zip: invalid version in {path}")
     return version
+
+
+def read_min_kive_version(text: str):
+    match = min_kive_re.search(text)
+    if not match:
+        return None
+    value = match.group(1).strip()
+    return value or None
+
+def highest_min_kive(paths):
+    found = []
+    for job_dir in paths:
+        value = read_min_kive_version(manifest_of(job_dir).read_text())
+        if not value:
+            continue
+        parts = []
+        for part in value.split("."):
+            digits = ""
+            for ch in part:
+                if ch.isdigit():
+                    digits += ch
+                else:
+                    break
+            parts.append(int(digits or 0))
+        found.append((parts, value))
+    if not found:
+        return None
+    return max(found)[1]
 
 def add_tree(archive: zipfile.ZipFile, job_dir: pathlib.Path, root_name: str) -> None:
     for dirpath, dirnames, filenames in os.walk(job_dir, followlinks=False):
@@ -221,6 +250,9 @@ entry = {
     "bytes": zip_path.stat().st_size,
     "sha256": hashlib.sha256(zip_path.read_bytes()).hexdigest(),
 }
+min_kive = highest_min_kive([staged[name] for name in order])
+if min_kive:
+    entry["min_kive_version"] = min_kive
 (out / "index.json").write_text(json.dumps({"jobs": [entry]}, indent=2) + "\n")
 print(f"public-zip: observe {version} in {out}")
 PY
