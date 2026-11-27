@@ -1,4 +1,4 @@
-version("1.3.3")
+version("1.3.4")
 min_kive_version("0.12.1")
 name("kive_clickhouse")
 deployment_priority(1)

@@ -3,7 +3,7 @@
 Dedicated ClickHouse for **`kive_node_agent`** log storage. Receives HTTPS
 inserts into `kive.logs` (Observe contract) from agents on every worker.
 
-**Version:** 1.3.3 (ClickHouse `<image_registry>/clickhouse:26.8-golden2`)
+**Version:** 1.3.4 (ClickHouse `<image_registry>/clickhouse:26.8-golden2`)
 
 ## Role in the stack
 
