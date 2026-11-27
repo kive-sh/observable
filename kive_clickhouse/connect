@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Interactive clickhouse-client on this node's HTTPS listener (mTLS).
+# Mount at /usr/local/bin/connect.
+
+set -eu
+
+ports=/etc/clickhouse-server/config.d/ports.xml
+users=/etc/clickhouse-server/users.d/users.xml
+cert_dir=/etc/clickhouse-server/certs
+
+port=$(sed -n 's/.*<https_port>\([0-9][0-9]*\)<\/https_port>.*/\1/p' "$ports" 2>/dev/null | head -1)
+pass=$(sed -n 's/.*<password>\([^<]*\)<\/password>.*/\1/p' "$users" 2>/dev/null | head -1)
+
+if [ -z "$port" ]; then
+  echo "connect: https_port missing in $ports" >&2
+  exit 1
+fi
+if [ -z "$pass" ]; then
+  echo "connect: password missing in $users" >&2
+  exit 1
+fi
+for f in "$cert_dir/server.crt" "$cert_dir/server.key" "$cert_dir/ca-trust.crt"; do
+  if [ ! -f "$f" ]; then
+    echo "connect: missing $f" >&2
+    exit 1
+  fi
+done
+
+cfg=$(mktemp /tmp/kive-ch-client.XXXXXX.xml)
+chmod 0600 "$cfg"
+trap 'rm -f "$cfg"' EXIT
+
+# Server cert SAN is the worker IP; this session uses 127.0.0.1 over HTTPS.
+cat >"$cfg" <<EOF
+<config>
+    <host>https://127.0.0.1:${port}</host>
+    <user>default</user>
+    <password>${pass}</password>
+    <openSSL>
+        <client>
+            <loadDefaultCAFile>false</loadDefaultCAFile>
+            <caConfig>${cert_dir}/ca-trust.crt</caConfig>
+            <certificateFile>${cert_dir}/server.crt</certificateFile>
+            <privateKeyFile>${cert_dir}/server.key</privateKeyFile>
+            <verificationMode>none</verificationMode>
+            <invalidCertificateHandler>
+                <name>AcceptCertificateHandler</name>
+            </invalidCertificateHandler>
+        </client>
+    </openSSL>
+</config>
+EOF
+
+exec clickhouse-client --config-file "$cfg" "$@"

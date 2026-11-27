@@ -117,6 +117,8 @@ kive health_check --jobs kive_clickhouse --wait --verbose
 
 Kive readiness probes HTTP `/metrics`. Query and insert stay on HTTPS. An `https` health probe trusts the bucket CA.
 
+Inside the ClickHouse container, run `connect` for an interactive `clickhouse-client` session on this node's HTTPS listener (`default` user, password from `users.xml`, client cert from `./certs`). Extra arguments are passed through to `clickhouse-client`.
+
 ```bash
 PASS=$(kive cat kv get --reveal secrets/job/kive_clickhouse clickhouse_password | awk '/^value:/{print $2}')
 CH_HTTPS=$(kive cat kv get kive/bucket kive_clickhouse_port_https | awk '/^value:/{print $2}')

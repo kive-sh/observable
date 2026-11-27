@@ -128,6 +128,9 @@ spec:
         - name: backups
           mountPath: /etc/clickhouse-server/config.d/backups.xml
           readOnly: true
+        - name: connect
+          mountPath: /usr/local/bin/connect
+          readOnly: true
   volumes:
     - name: data
       hostPath:
@@ -180,4 +183,8 @@ spec:
     - name: backups
       hostPath:
         path: {{ .JobPath }}/clickhouse-backups.xml
+        type: File
+    - name: connect
+      hostPath:
+        path: {{ .JobPath }}/connect
         type: File
