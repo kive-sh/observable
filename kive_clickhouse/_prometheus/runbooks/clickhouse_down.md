@@ -37,7 +37,8 @@ HTTPS ping (password from secrets; use the worker IP so cert IP SANs match):
 PASS=$(kive cat kv get --reveal secrets/job/kive_clickhouse clickhouse_password | awk '/^value:/{print $2}')
 CH_HTTPS=$(kive cat kv get kive/bucket kive_clickhouse_port_https | awk '/^value:/{print $2}')
 IP=$(hostname -I | awk '{print $1}')
-curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS}/ping"
+curl -sS --cacert ./certs/ca-trust.crt --cert ./certs/server.crt --key ./certs/server.key \
+  "https://default:${PASS}@${IP}:${CH_HTTPS}/ping"
 ls -la ./certs/server.crt ./certs/server.key ./certs/ca-trust.crt
 ```
 

@@ -28,7 +28,8 @@ CH_JOB=kive_clickhouse
 PASS=$(kive cat kv get --reveal secrets/job/kive_node_agent clickhouse_password | awk '/^value:/{print $2}')
 CH_HTTPS=$(kive cat kv get kive/bucket ${CH_JOB}_port_https | awk '/^value:/{print $2}')
 CH_IP=$(kive cat kv get kive/job/${CH_JOB} workers | awk -F, '{print $1}')
-curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${CH_IP}:${CH_HTTPS}/ping"
+curl -sS --cacert ./certs/ca-trust.crt --cert ./certs/clickhouse_client.crt --key ./certs/clickhouse_client.key \
+  "https://default:${PASS}@${CH_IP}:${CH_HTTPS}/ping"
 ```
 
 Check the ClickHouse job:

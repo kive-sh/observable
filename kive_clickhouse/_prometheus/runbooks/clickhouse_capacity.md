@@ -26,7 +26,8 @@ PASS=$(kive cat kv get --reveal secrets/job/kive_clickhouse clickhouse_password 
 CH_HTTPS=$(kive cat kv get kive/bucket kive_clickhouse_port_https | awk '/^value:/{print $2}')
 IP=$(hostname -I | awk '{print $1}')
 
-curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
+curl -sS --cacert ./certs/ca-trust.crt --cert ./certs/server.crt --key ./certs/server.key \
+  "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
   SELECT
     metric, value
   FROM system.asynchronous_metrics
@@ -37,7 +38,8 @@ curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS
   )
 "
 
-curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
+curl -sS --cacert ./certs/ca-trust.crt --cert ./certs/server.crt --key ./certs/server.key \
+  "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
   SELECT database, table, count() AS parts
   FROM system.parts
   WHERE active
@@ -46,7 +48,8 @@ curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS
   LIMIT 20
 "
 
-curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
+curl -sS --cacert ./certs/ca-trust.crt --cert ./certs/server.crt --key ./certs/server.key \
+  "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
   SELECT event_time, name, type, query
   FROM system.query_log
   WHERE type = 'ExceptionWhileProcessing'
@@ -59,14 +62,16 @@ curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS
 ### Memory pressure
 
 ```bash
-curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
+curl -sS --cacert ./certs/ca-trust.crt --cert ./certs/server.crt --key ./certs/server.key \
+  "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
   SELECT name, value
   FROM system.settings
   WHERE name LIKE 'max_%memory%'
   ORDER BY name
 "
 
-curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
+curl -sS --cacert ./certs/ca-trust.crt --cert ./certs/server.crt --key ./certs/server.key \
+  "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
   SELECT metric, value FROM system.metrics
   WHERE metric IN ('MemoryTracking', 'Merge', 'MergesMutationsMemoryTracking')
   UNION ALL
@@ -74,7 +79,8 @@ curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS
   WHERE metric IN ('CGroupMemoryTotal', 'MemoryResident')
 "
 
-curl -sS --cacert ./certs/ca-trust.crt "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
+curl -sS --cacert ./certs/ca-trust.crt --cert ./certs/server.crt --key ./certs/server.key \
+  "https://default:${PASS}@${IP}:${CH_HTTPS}/" --data-binary "
   SELECT event_time, exception_code, exception, query
   FROM system.query_log
   WHERE exception_code = 241

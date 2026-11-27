@@ -51,8 +51,8 @@ reload: fix-certs-perms fix-data-perms require-unit-active
 			chcon -R -t container_file_t -l s0 ./certs || true; \
 		fi; \
 		touch ./certs/server.crt ./certs/server.key; \
-		if curl -fsS -k --max-time 5 "https://127.0.0.1:$$port/ping" >/dev/null 2>&1; then \
-			if curl -fsS -k --max-time 15 --user "default:$$pass" "https://127.0.0.1:$$port/" --data-binary "SYSTEM RELOAD CONFIG" >/dev/null 2>&1; then \
+		if curl -fsS --cacert ./certs/ca-trust.crt --cert ./certs/server.crt --key ./certs/server.key --max-time 5 "https://127.0.0.1:$$port/ping" >/dev/null 2>&1; then \
+			if curl -fsS --cacert ./certs/ca-trust.crt --cert ./certs/server.crt --key ./certs/server.key --max-time 15 --user "default:$$pass" "https://127.0.0.1:$$port/" --data-binary "SYSTEM RELOAD CONFIG" >/dev/null 2>&1; then \
 				reloaded=1; \
 			fi; \
 			got=$$(openssl s_client -connect "127.0.0.1:$$port" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null | awk -F= '{print $$2}'); \

@@ -52,6 +52,8 @@ spec:
         - --clickhouse-user=kive_agent
         - --clickhouse-password-file=/secrets/clickhouse_password
         - --clickhouse-ca-file=/certs/ca-trust.crt
+        - --clickhouse-cert-file=/certs/clickhouse_client.crt
+        - --clickhouse-key-file=/certs/clickhouse_client.key
         - --listen=0.0.0.0:{{ $metricsPort }}
         - --client-address={{ .WorkerIP }}
         - --cgroupfs-root=/host/sys/fs/cgroup

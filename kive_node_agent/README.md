@@ -6,7 +6,7 @@ process connects to which process (`kive.processes`, `kive.connections`), and
 exposes Coroot-compatible host/container metrics on `/metrics`. It demands
 ClickHouse only — not ZooKeeper, Postgres, or HAProxy.
 
-**Version:** 1.1.2
+**Version:** 1.1.3
 
 Image: `<image_registry>/kive_node_agent:latest` (tag `1.1.0` is not
 published). Set `image_registry` in `workspace/bucket.conf` (defaults to
@@ -96,6 +96,7 @@ job kive_node_agent {
 | `--clickhouse-ttl` | `clickhouse_ttl` on `clickhouse_job` (optional) |
 | Password file | Copied from `secrets/job/<clickhouse_job>` by the `secrets` block |
 | TLS CA | `./certs/ca-trust.crt` (bucket trust bundle) |
+| TLS client | `./certs/clickhouse_client.{crt,key}` (`certs { clickhouse_client }`) |
 
 `hook_plan_order` uses `job_setting("clickhouse_job", "kive_clickhouse")`. That demand lets templates read `kive/job/<clickhouse_job>`, `vars/job/<clickhouse_job>`, and `vars/bucket/job/<clickhouse_job>`. The `secrets` block copies `clickhouse_password` from that job, defaulting to `kive_clickhouse`.
 
@@ -166,7 +167,8 @@ Query recent logs in ClickHouse:
 PASS=$(kive cat kv get --reveal secrets/job/kive_clickhouse clickhouse_password | awk '/^value:/{print $2}')
 CH_HTTPS=$(kive cat kv get kive/bucket kive_clickhouse_port_https | awk '/^value:/{print $2}')
 CH_IP=$(kive cat kv get kive/job/kive_clickhouse workers | awk -F, '{print $1}')
-curl -sk --cacert ./certs/ca-trust.crt "https://default:${PASS}@${CH_IP}:${CH_HTTPS}/" \
+curl -s --cacert ./certs/ca-trust.crt --cert ./certs/clickhouse_client.crt --key ./certs/clickhouse_client.key \
+  "https://default:${PASS}@${CH_IP}:${CH_HTTPS}/" \
   --data-binary 'SELECT Timestamp, Job, Body FROM kive.logs ORDER BY Timestamp DESC LIMIT 10'
 ```
 

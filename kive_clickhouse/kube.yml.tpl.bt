@@ -81,7 +81,9 @@ spec:
             - -q
             - -O
             - /dev/null
-            - --no-check-certificate
+            - --ca-certificate=/etc/clickhouse-server/certs/ca-trust.crt
+            - --certificate=/etc/clickhouse-server/certs/server.crt
+            - --private-key=/etc/clickhouse-server/certs/server.key
             - https://127.0.0.1:{{ $chHttps }}/ping
         initialDelaySeconds: 20
         periodSeconds: 10

@@ -30,7 +30,8 @@ fi
 . ./backup-env.sh
 
 ch_query() {
-  curl -fsS -k --user 'kive_agent:{{ getSecret "clickhouse_password" 0 }}' \
+  curl -fsS --cacert ./certs/ca-trust.crt --cert ./certs/server.crt --key ./certs/server.key \
+    --user 'kive_agent:{{ getSecret "clickhouse_password" 0 }}' \
     "https://127.0.0.1:${HTTPS_PORT}/" --data-binary @-
 }
 
