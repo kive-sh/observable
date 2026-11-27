@@ -7,15 +7,19 @@ REQUIRE_FILES := \
 	clickhouse_password
 include quadlet.mk
 
-# hostPID, BPF, and NET_ADMIN need host root. Rootless Podman cannot start this pod.
+# Rootless: ensure the user Podman API socket is listening before kube play.
 quadlet-before-install::
 	@if [ "$$(id -u)" -ne 0 ]; then \
-		echo "kive_node_agent needs host root (host PID, BPF, NET_ADMIN). Use ssh.use_sudo(true)." >&2; \
-		exit 1; \
+		systemctl --user enable --now podman.socket >/dev/null 2>&1 || true; \
+		sock="$${XDG_RUNTIME_DIR:-/run/user/$$(id -u)}/podman/podman.sock"; \
+		if [ ! -S "$$sock" ]; then \
+			echo "kive_node_agent: missing rootless Podman socket $$sock (systemctl --user start podman.socket)" >&2; \
+			exit 1; \
+		fi; \
 	fi
 
-# Agent runs as uid 0 with capabilities drop ALL (no CAP_DAC_OVERRIDE).
-# Deploy owns the client key and clickhouse_password as root.
+# Rootful: container uid 0 (taskstats). Rootless: uid 1000 with keep-id reads
+# clickhouse_password and clickhouse_client.key owned by the deploy user.
 fix-certs-perms: require-files
 
 start: fix-certs-perms

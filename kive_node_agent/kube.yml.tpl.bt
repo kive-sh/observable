@@ -4,7 +4,10 @@
       clickhouse_job vars (default kive_clickhouse).
       Host paths use .JobPath (job directory).
       The Podman socket mount is read-only; the API is not. A compromised
-      agent is host-runtime equivalent. */ -}}
+      agent is host-runtime equivalent.
+      Rootful: uid 0, system Podman socket, BPF caps, topology on (default).
+      Rootless (.Rootless): uid 1000 with keep-id, user Podman socket,
+      no extra caps, TOPOLOGY=false (no eBPF / taskstats delays). */ -}}
 {{- $cfg := "vars/bucket/job/[[job_name]]" -}}
 {{- $chJob := trim (getOptional $cfg "clickhouse_job" 0) -}}
 {{- if eq $chJob "" -}}{{- $chJob = "kive_clickhouse" -}}{{- end -}}
@@ -67,14 +70,20 @@ spec:
       env:
         - name: GOMEMLIMIT
           value: {{ $goMemMB }}MiB
+{{ if .Rootless }}
+        - name: TOPOLOGY
+          value: "false"
+{{ end }}
       securityContext:
-        runAsUser: 0
-        runAsGroup: 0
+        runAsUser: {{ if .Rootless }}1000{{ else }}0{{ end }}
+        runAsGroup: {{ if .Rootless }}1000{{ else }}0{{ end }}
         readOnlyRootFilesystem: true
         allowPrivilegeEscalation: false
         capabilities:
           drop: ["ALL"]
+{{ if not .Rootless }}
           add: ["BPF", "PERFMON", "NET_ADMIN", "SYS_RESOURCE"]
+{{ end }}
         seLinuxOptions:
           type: spc_t
       resources:
@@ -97,9 +106,11 @@ spec:
         - name: cgroupfs
           mountPath: /host/sys/fs/cgroup
           readOnly: true
+{{ if not .Rootless }}
         - name: btf
           mountPath: /sys/kernel/btf
           readOnly: true
+{{ end }}
         - name: ca-trust
           mountPath: /certs/ca-trust.crt
           readOnly: true
@@ -117,16 +128,18 @@ spec:
   volumes:
     - name: podman-sock
       hostPath:
-        path: /run/podman/podman.sock
+        path: {{ if .Rootless }}/run/user/1000/podman/podman.sock{{ else }}/run/podman/podman.sock{{ end }}
         type: Socket
     - name: cgroupfs
       hostPath:
         path: /sys/fs/cgroup
         type: Directory
+{{ if not .Rootless }}
     - name: btf
       hostPath:
         path: /sys/kernel/btf
         type: Directory
+{{ end }}
     - name: ca-trust
       hostPath:
         path: {{ .JobPath }}/certs/ca-trust.crt

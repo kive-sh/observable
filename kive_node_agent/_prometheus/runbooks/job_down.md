@@ -18,19 +18,24 @@ kive health_check --jobs kive_node_agent --wait --verbose
 On the affected host:
 
 ```bash
+# Rootful unit:
 sudo systemctl status <bucket_id>-kive_node_agent.service --no-pager
 sudo journalctl -u <bucket_id>-kive_node_agent.service -n 100 --no-pager
-sudo podman inspect "$(sudo podman ps -q --filter name=kive_node_agent)" \
+# Rootless unit (ssh.use_sudo(false)):
+systemctl --user status <bucket_id>-kive_node_agent.service --no-pager
+journalctl --user -u <bucket_id>-kive_node_agent.service -n 100 --no-pager
+podman inspect "$(podman ps -q --filter name=kive_node_agent)" \
   --format 'state={{.State.Status}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} memory={{.HostConfig.Memory}} shares={{.HostConfig.CpuShares}}'
-test -S /run/podman/podman.sock
+test -S /run/podman/podman.sock || test -S /run/user/1000/podman/podman.sock
 ls -la ./certs/ca-trust.crt ./clickhouse_password ./data
 ```
 
 ## Common causes
 
 - `<bucket_id>-kive_node_agent.service` failed or is not enabled
-- Podman or `/run/podman/podman.sock` not running on the worker
-- `/run/podman/podman.sock` not mounted into the agent
+- Podman socket not running (rootful: `/run/podman/podman.sock`; rootless:
+  `/run/user/1000/podman/podman.sock`)
+- Podman socket not mounted into the agent at `/var/run/docker.sock`
 - Missing `./certs/ca-trust.crt` or `./clickhouse_password` after deploy
 - ClickHouse unreachable (check `kive_node_agent_clickhouse_up` and
   `clickhouse_unreachable` alert)

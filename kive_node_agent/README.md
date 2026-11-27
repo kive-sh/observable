@@ -6,7 +6,7 @@ process connects to which process (`kive.processes`, `kive.connections`), and
 exposes Coroot-compatible host/container metrics on `/metrics`. It demands
 ClickHouse only — not ZooKeeper, Postgres, or HAProxy.
 
-**Version:** 1.1.3
+**Version:** 1.1.4
 
 Image: `<image_registry>/kive_node_agent:latest` (tag `1.1.0` is not
 published). Set `image_registry` in `workspace/bucket.conf` (defaults to
@@ -48,21 +48,44 @@ Each job folder must match its manifest `name(...)` (`kive_clickhouse`, `kive_no
 | Port | `<job>_port_metrics` |
 
 Every target host must have the `worker` label. The agent requires Linux,
-systemd, rootful Podman already running with `/run/podman/podman.sock`,
-`pid: host`, a read-only cgroup bind mount (`/sys/fs/cgroup` →
-`/host/sys/fs/cgroup`), and a read-only `/sys/kernel/btf` mount so the process
-map can relocate against the host kernel. The kernel needs BTF and fentry
-(5.8+). `make start` installs a Podman Quadlet `.kube` unit.
-The socket is mounted at `/var/run/docker.sock` inside the container so
-the agent’s Docker API client reaches Podman. Host and container metrics need
-the host PID and cgroup namespaces so `/proc/<pid>/cgroup` resolves to paths
-under the bind mount. It runs as root (for taskstats) but is not privileged.
-Loading the process map adds `CAP_BPF`, `CAP_PERFMON`, `CAP_NET_ADMIN`, and
-`CAP_SYS_RESOURCE` on top of `cap_drop: ALL`, and sets the SELinux type to
-`spc_t` because `container_runtime_t` cannot call `bpf()`. If the program
-cannot load, or the cgroup limit is under 192 MB, the agent logs that, sets
-`topology_up` to 0, and keeps shipping logs. A row with `PID` 0 in
-`kive.processes` means that worker had no allowlisted processes at that sample.
+systemd, Podman with the API socket running, `hostNetwork`, `hostPID`, a
+read-only cgroup bind mount (`/sys/fs/cgroup` → `/host/sys/fs/cgroup`), and
+SELinux `spc_t` on the container. The socket is mounted at
+`/var/run/docker.sock` inside the container so the agent’s Docker API client
+reaches Podman. Host and container metrics need the host PID namespace (or a
+read-only `/proc` bind mount with `--proc-root`) so `/proc/<pid>/cgroup`
+resolves to paths under the cgroup bind mount.
+
+### Rootful workers (`ssh.use_sudo(true)`)
+
+System Podman at `/run/podman/podman.sock`. Quadlet installs
+`/etc/containers/systemd/<bucket_id>-kive_node_agent.kube` and restarts
+`<bucket_id>-kive_node_agent.service`. The container runs as uid 0 (for
+taskstats CPU/block delay) but is not privileged. A read-only
+`/sys/kernel/btf` mount enables the CO-RE process and connection map. The
+kernel needs BTF and fentry (5.8+). Capabilities add `BPF`, `PERFMON`,
+`NET_ADMIN`, and `SYS_RESOURCE` on top of `cap_drop: ALL` because
+`container_runtime_t` cannot call `bpf()`. If the program cannot load, or the
+cgroup limit is under 192 MB, the agent logs that, sets `topology_up` to 0,
+and keeps shipping logs.
+
+### Rootless workers (`ssh.use_sudo(false)`)
+
+User Podman at `/run/user/1000/podman/podman.sock` (`systemctl --user start
+podman.socket`). Quadlet installs under `~/.config/containers/systemd` and
+runs as uid 1000 with `UserNS=keep-id` (linger required). No extra
+capabilities; `TOPOLOGY=false` disables eBPF collection. BTF is not mounted.
+
+**Unavailable on rootless:** `kive.processes` / `kive.connections` data
+(`topology_up` 0), `container_resources_*_delay_seconds_total` (taskstats),
+and often `container_resources_disk_{size,used}_bytes` (needs
+`/proc/<pid>/root` across user namespaces).
+
+**Still available:** log shipping, host `node_resources_*` and `node_net_*`,
+and cgroup-backed `container_resources_*` for this bucket’s containers.
+
+A row with `PID` 0 in `kive.processes` means that worker had no allowlisted
+processes at that sample (rootful only when topology is on).
 
 ## Resource policy
 
@@ -75,9 +98,10 @@ The observer must degrade before the workload it watches:
 | OOM priority | `oom_score_adj=500` | Reclaim the observer before Postgres/ZooKeeper |
 | WAL spool | `max(128, min(512, $M×2))` MB | Bounds disk during ClickHouse outages |
 | Container scope | `--container-allowlist=^/docker/<bucket_id>-` | Only this bucket's containers |
-| Security | `read_only`, `cap_drop: ALL`, add `BPF` `PERFMON` `NET_ADMIN` `SYS_RESOURCE`, SELinux `spc_t` | Load CO-RE eBPF; not privileged |
-| BTF | host `/sys/kernel/btf` mounted read-only | CO-RE relocates against `vmlinux` |
-| Topology | `--topology=false` turns collection off | `kive.processes` and `kive.connections` are created either way; collection is also off below 192 MB; logs continue if BPF fails |
+| Security (rootful) | `read_only`, `cap_drop: ALL`, add `BPF` `PERFMON` `NET_ADMIN` `SYS_RESOURCE`, SELinux `spc_t` | Load CO-RE eBPF; not privileged |
+| Security (rootless) | `read_only`, `cap_drop: ALL`, run as uid 1000, SELinux `spc_t` | No eBPF; logs + cgroup metrics |
+| BTF | host `/sys/kernel/btf` mounted read-only (rootful only) | CO-RE relocates against `vmlinux` |
+| Topology | off on rootless; `--topology=false` or env `TOPOLOGY=false` | Tables are created either way; collection also off below 192 MB on rootful; logs continue if BPF fails |
 
 ```text
 job kive_node_agent {
@@ -133,9 +157,9 @@ kits that leave the field at the default `0`. This job demands ClickHouse, so
 ClickHouse still deploys first.
 
 Workers start this job with systemd via a Quadlet `.kube` file (`make start`
-installs `/etc/containers/systemd/<bucket_id>-kive_node_agent.kube` and
-restarts `<bucket_id>-kive_node_agent.service`). Podman and
-`/run/podman/podman.sock` must already be running on the worker.
+installs the unit and restarts it). Rootful: `/etc/containers/systemd` and
+`/run/podman/podman.sock`. Rootless: `~/.config/containers/systemd` and
+`/run/user/1000/podman/podman.sock`.
 
 ```bash
 kive build
