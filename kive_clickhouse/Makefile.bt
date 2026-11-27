@@ -26,8 +26,12 @@ fix-certs-perms: require-files
 	@if [ -d /sys/fs/selinux ] && command -v chcon >/dev/null; then \
 		chcon -R -t container_file_t -l s0 ./certs || true; \
 	fi
-	@if command -v setpriv >/dev/null; then \
+	@if [ "$$(id -u)" -eq 0 ] && command -v setpriv >/dev/null; then \
 		setpriv --reuid=$(CLICKHOUSE_UID) --regid=$(CLICKHOUSE_GID) --clear-groups -- test -r ./certs/server.key || { echo "server.key not readable by uid $(CLICKHOUSE_UID)" >&2; exit 1; }; \
+	elif [ "$$(id -u)" -eq $(CLICKHOUSE_UID) ]; then \
+		test -r ./certs/server.key || { echo "server.key not readable by uid $(CLICKHOUSE_UID)" >&2; exit 1; }; \
+	elif [ "$$(id -u)" -ne 0 ]; then \
+		echo "fix-certs-perms: requires euid 0 or $(CLICKHOUSE_UID), got $$(id -u)" >&2; exit 1; \
 	fi
 
 start: fix-certs-perms fix-data-perms
