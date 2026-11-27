@@ -2,7 +2,7 @@
 
 Central metrics server for the bucket. Scrapes jobs that define `_prometheus/`, evaluates alert rules, and accepts remote write over an authenticated HTTPS endpoint. It does not demand ZooKeeper, Postgres, or HAProxy. `deployment_priority(1)` ranks this job, ClickHouse, and the node agent before every default-priority job (`0`); ClickHouse still deploys before the node agent because the agent demands it.
 
-**Version:** 1.5.2
+**Version:** 1.5.3
 
 Image: `<image_registry>/prometheus:2.55.1-golden2` (user kive uid 1000).
 `latest` is published as a convenience alias but is not used for deployment.
