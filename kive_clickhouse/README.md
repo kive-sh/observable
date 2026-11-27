@@ -19,6 +19,11 @@ this job and copies its ClickHouse password at build time. ClickHouse and
 Prometheus do **not** demand ZooKeeper, Postgres, or HAProxy — the observe
 stack can deploy on its own.
 
+## Documentation
+
+- [docs/hooks.md](docs/hooks.md)
+- [docs/overrides.md](docs/overrides.md)
+
 ## Use as a template
 
 ```bash

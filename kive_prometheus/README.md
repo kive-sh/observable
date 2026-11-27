@@ -160,6 +160,11 @@ Run **`kive worker setup`** on workers after bucket init. The shared TCP baselin
 | `nofile` / `nproc` | soft/hard `65536` |
 | Transparent Huge Pages | `never` (`kive-thp.service` from worker setup) |
 
+## Documentation
+
+- [docs/hooks.md](docs/hooks.md)
+- [docs/overrides.md](docs/overrides.md)
+
 ## Hooks
 
 | Hook | When | Description |

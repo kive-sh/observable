@@ -111,6 +111,11 @@ job kive_node_agent {
 }
 ```
 
+## Documentation
+
+- [docs/hooks.md](docs/hooks.md)
+- [docs/overrides.md](docs/overrides.md)
+
 ## ClickHouse wiring
 
 | Setting | Source |
