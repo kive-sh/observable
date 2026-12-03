@@ -9,7 +9,7 @@ import "testing"
 func TestRepoKind(t *testing.T) {
 	cases := []struct {
 		backup, repo, kind string
-		off               bool
+		off                bool
 	}{
 		{"", "", "", true},
 		{"true", "none", "", true},
