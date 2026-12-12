@@ -84,7 +84,7 @@ groups:
 
       - alert: [[job_name]] error log spike
         expr: |
-          sum by (source_bucket, source_job) (
+          sum by (source_bucket, source_job, instance) (
             rate(kive_log_errors_total{kive_job="[[job_name]]"}[5m])
           ) > 0.1
         for: 5m
@@ -94,7 +94,7 @@ groups:
         annotations:
           summary: "[{{ $labels.source_job }}] error log spike in bucket {{ $labels.source_bucket }}"
           description: "job {{ $labels.source_job }} is logging errors at {{ $value | printf \"%.2f\" }}/s on {{ $labels.instance }}"
-          runbook: container_restarting
+          runbook: error_log_spike
 
   # ── CPU ──────────────────────────────────────────────────────────────────────
   - name: node_agent_cpu
