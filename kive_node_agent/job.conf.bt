@@ -1,0 +1,73 @@
+version("1.1.6")
+min_kive_version("0.12.1")
+name("kive_node_agent")
+deployment_priority(1)
+description("Kive node agent — Docker log shipping to ClickHouse and Coroot-compatible metrics")
+selectors("worker")
+max_concurrent_starts(0)
+max_concurrent_restarts(3)
+resources {
+  memory { min("256 mb"); max("256 mb"); };
+  cpu { min("600 mhz"); max("2400 mhz"); };
+  ports {
+    [[job_name]]_port_metrics { protocol("http"); };
+  };
+};
+metrics_acl {
+  port("[[job_name]]_port_metrics");
+};
+health_check {
+  timeout_seconds(15);
+  wait { attempts(60); interval_seconds(2); };
+  liveness {
+    unit();
+  };
+  readiness {
+    http {
+      port("[[job_name]]_port_metrics");
+      path("/healthz");
+      expect_status(200);
+    };
+  };
+};
+certs {
+  clickhouse_client {
+    pkcs8(false);
+    one(false);
+    subject { common_name("[[job_name]]"); };
+  };
+};
+files {
+  data { mode("0755"); recurse(true); };
+  wal { path("data/wal"); mode("0755"); recurse(true); };
+  certs { mode("0755"); recurse(true); selinux("container_file_t"); };
+  key { path("certs/clickhouse_client.key"); uid(0); gid(0); mode("0600"); };
+  password { path("clickhouse_agent_password"); uid(0); gid(0); mode("0600"); selinux("container_file_t"); secret("clickhouse_agent_password"); };
+  kube { path("kube.yml"); selinux("container_file_t"); };
+  metrics { path("metrics-acl.sh"); mode("0755"); };
+};
+scrape {
+  metrics {
+    port("[[job_name]]_port_metrics");
+    job("kive:job");
+    sample_limit(50000);
+    body_size_limit("20MB");
+  };
+};
+kube {
+  description("node agent");
+  start_sec(180);
+  stop_sec(20);
+  oom_score(500);
+  auto_update(false);
+};
+secrets {
+  clickhouse_agent_password { copy_setting("clickhouse_job", "kive_clickhouse"); };
+};
+hook hook_plan_order {
+  executed_on("pre_deploy", "cli")
+  demands {
+    job_setting("clickhouse_job", "kive_clickhouse");
+    config { min_version("1.1.0"); };
+  };
+}

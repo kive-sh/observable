@@ -1,0 +1,145 @@
+version("1.5.6")
+min_kive_version("0.12.1")
+name("kive_prometheus")
+deployment_priority(1)
+description("Prometheus metrics server (scrape aggregation, alerts, remote write)")
+selectors("[[job_name]]")
+max_concurrent_restarts(1)
+resources {
+  memory { min("1024 mb"); max("2048 mb"); };
+  cpu { min("1200 mhz"); max("4800 mhz"); };
+  ports {
+    [[job_name]]_port_http { protocol("https"); };
+    [[job_name]]_port_backup { protocol("http"); };
+  };
+};
+metrics_acl {
+  port("[[job_name]]_port_backup");
+};
+health_check {
+  timeout_seconds(5);
+  wait { attempts(60); interval_seconds(2); };
+  liveness {
+    unit();
+  };
+  readiness {
+    http {
+      port("[[job_name]]_port_http");
+      scheme("https");
+      path("/-/healthy");
+      expect_status(200);
+      basic_auth {
+        user("prometheus");
+        user_secret("admin_username");
+        secret("admin_password");
+      };
+    };
+  };
+};
+certs {
+  server {
+    pkcs8(false);
+    one(false);
+    subject { common_name("[[job_name]]"); };
+  };
+};
+files {
+  data { mode("0755"); recurse(true); };
+  prometheus { path("data/prometheus"); uid(1000); gid(1000); recurse(true); mode("0755"); selinux("container_file_t"); };
+  rules { uid(1000); gid(1000); recurse(true); optional(true); };
+  certdir { path("certs"); mode("0755"); recurse(true); selinux("container_file_t"); };
+  crt { path("certs/server.crt"); uid(1000); gid(1000); mode("0644"); };
+  ca { path("certs/ca-trust.crt"); uid(1000); gid(1000); mode("0644"); };
+  key { path("certs/server.key"); uid(1000); gid(1000); mode("0600"); read(1000); };
+  pem { path("certs/server.pem"); uid(1000); gid(1000); mode("0600"); };
+  web { path("web.config.yml"); uid(1000); gid(1000); mode("0600"); selinux("container_file_t"); read(1000); };
+  config { path("prometheus.yml"); uid(1000); gid(1000); mode("0644"); selinux("container_file_t"); };
+  admin { path("run/admin_password"); uid(1000); gid(1000); mode("0600"); selinux("container_file_t"); secret("admin_password"); memory(true); };
+  kube { path("kube.yml"); selinux("container_file_t"); };
+  hash { path("admin_password.sha256"); uid(0); gid(0); mode("0600"); secret("admin_password_sha256"); };
+  metrics { path("metrics-acl.sh"); mode("0755"); };
+  backup { path("backup.sh"); mode("0755"); selinux("container_file_t"); };
+  backup_status { path("backup-status.sh"); mode("0755"); };
+  backup_env { path("backup-env.sh"); mode("0644"); };
+  restore { path("restore.sh"); mode("0755"); };
+  backup_s3 { path("backup-s3.py"); mode("0755"); };
+  s3_access { path("backup_s3_access_key"); uid(0); gid(0); mode("0600"); optional(true); secret("backup_s3_access_key"); when { setting("backup_repo_type", "s3"); }; };
+  s3_secret { path("backup_s3_secret_key"); uid(0); gid(0); mode("0600"); optional(true); secret("backup_s3_secret_key"); when { setting("backup_repo_type", "s3"); }; };
+};
+constraints {
+  setting("backup_repo_type", "", "none", "nfs", "s3");
+  required {
+    setting("backup_nfs_path");
+    when { setting("backup_repo_type", "nfs"); };
+  };
+  pattern {
+    setting("backup_nfs_path");
+    re("^/");
+    when { setting("backup_repo_type", "nfs"); };
+  };
+  required {
+    setting("backup_s3_bucket");
+    when { setting("backup_repo_type", "s3"); };
+  };
+  integer {
+    setting("backup_max_count");
+    min(1);
+    default(7);
+    when { setting("backup_repo_type", "nfs", "s3"); };
+  };
+};
+connect {
+  ui {
+    title("Prometheus");
+    role("primary");
+    port("[[job_name]]_port_http");
+    endpoint("each");
+    tls("verify-ca");
+    client_cert(false);
+    user_secret("admin_username");
+    password_secret("admin_password");
+    reachable("any");
+    snippets("_connect/ui.md");
+  };
+};
+kube {
+  description("Prometheus");
+  start_sec(180);
+  stop_sec(70);
+  oom_score(200);
+  nofile(65536);
+  nproc(65536);
+  thp(true);
+  auto_update(false);
+};
+backup {
+  description("Prometheus TSDB snapshot");
+  delay("20m");
+  enabled_setting("backup");
+  status_when {
+    setting("backup_repo_type", "nfs", "s3");
+  };
+};
+secrets {
+  admin_username { value("prometheus"); };
+  observe_username { value("kive_observe"); };
+  observe_password { generate(24); };
+  observe_password_bcrypt { bcrypt("observe_password"); };
+  admin_password { generate(24); rotate("rotate_password"); };
+  admin_password_bcrypt { bcrypt("admin_password"); };
+  admin_password_sha256 { sha256("admin_password"); };
+  admin_password_applied { sha256_once("admin_password"); };
+  backup_s3_access_key {
+    from_env("BACKUP_S3_ACCESS_KEY");
+    require();
+    when { setting("backup_repo_type", "s3"); };
+  };
+  backup_s3_secret_key {
+    from_env("BACKUP_S3_SECRET_KEY");
+    require();
+    when { setting("backup_repo_type", "s3"); };
+  };
+};
+hook hook_rotate_password {
+  executed_on("cli")
+}

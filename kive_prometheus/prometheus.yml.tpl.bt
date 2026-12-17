@@ -1,0 +1,35 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  # Bound a runaway target so one scrape cannot inflate the TSDB head / heap.
+  sample_limit: 50000
+  body_size_limit: 20MB
+
+scrape_configs:
+  - job_name: [[job_name]]
+    scheme: https
+    basic_auth:
+      username: {{ getSecret "admin_username" 0 }}
+      password_file: /etc/prometheus/admin_password
+    # Job leaf certs carry IP SANs; scrape the allocation IP so verification
+    # matches (loopback is not on the cert).
+    tls_config:
+      ca_file: /etc/prometheus/certs/ca-trust.crt
+    static_configs:
+      - targets: ['{{ .WorkerIP }}:{{ get "kive/bucket" "[[job_name]]_port_http" 0 }}']
+        labels:
+          kive_job: [[job_name]]
+
+  - job_name: [[job_name]]_backup
+    metrics_path: /metrics
+    scheme: http
+    scrape_timeout: 10s
+    static_configs:
+      - targets: ['{{ .WorkerIP }}:{{ get "kive/bucket" "[[job_name]]_port_backup" 0 }}']
+        labels:
+          kive_job: [[job_name]]
+          kive_component: backup
+
+{{ scrapeConfigs }}
+
+{{ ruleFiles }}

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Newest backup run on the nfs path or under the s3 prefix. backup_repo_type
+# none or unset writes expected 0.
+set -euo pipefail
+cd "$(dirname "$0")"
+# shellcheck source=/dev/null
+. ./backup-prom.sh
+
+expected=0
+present=0
+last_success=0
+running=0
+backup_running || true
+
+REPO={{ printf "%q" (getOptional "vars/bucket/job/[[job_name]]" "backup_repo_type" 0) }}
+REPO=$(printf '%s' "$REPO" | tr '[:upper:]' '[:lower:]')
+FS_PATH={{ printf "%q" (trim (getOptional "vars/bucket/job/[[job_name]]" "backup_nfs_path" 0)) }}
+
+if [ "$REPO" != "nfs" ] && [ "$REPO" != "s3" ]; then
+  write_backup_prom
+  exit 0
+fi
+expected=1
+
+if [ "$REPO" = "nfs" ]; then
+  parsed=$(find "$FS_PATH" -mindepth 1 -maxdepth 1 -type d ! -name '*.part' -printf '%T@\n' 2>/dev/null | sort -n | tail -1 || true)
+  parsed=${parsed%.*}
+  if [ -n "${parsed}" ] && [ "$parsed" -gt 0 ]; then
+    present=1
+    last_success=$parsed
+  fi
+elif [ -f ./backup_s3_access_key ] && [ -f ./backup_s3_secret_key ]; then
+  # shellcheck source=/dev/null
+  . ./backup-env.sh
+  s3_env
+  parsed=$(python3 ./backup-s3.py newest 2>/dev/null || true)
+  if [ -n "${parsed}" ] && [ "$parsed" -gt 0 ]; then
+    present=1
+    last_success=$parsed
+  fi
+fi
+write_backup_prom

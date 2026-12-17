@@ -1,0 +1,134 @@
+groups:
+  # ── Availability ─────────────────────────────────────────────────────────────
+  - name: [[job_name]]_availability
+    rules:
+      - alert: [[job_name]] clickhouse down
+        expr: |
+          up{kive_job="[[job_name]]"} == 0
+          unless
+          up{kive_job="[[job_name]]", kive_component="backup"}
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] ClickHouse down on {{ $labels.instance }}"
+          description: "Prometheus cannot scrape ClickHouse /metrics on {{ $labels.instance }} for more than 5 minutes — log inserts from kive_node_agent will fail"
+          runbook: clickhouse_down
+
+  # ── ClickHouse capacity ──────────────────────────────────────────────────────
+  - name: [[job_name]]_capacity
+    rules:
+      - alert: [[job_name]] clickhouse readonly
+        expr: ClickHouseMetrics_ReadonlyReplica{kive_job="[[job_name]]"} > 0
+        for: 1m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] ClickHouse in readonly mode on {{ $labels.instance }}"
+          description: "ClickHouse reports ReadonlyReplica={{ $value }} on {{ $labels.instance }} — inserts will fail"
+          runbook: clickhouse_capacity
+
+      - alert: [[job_name]] clickhouse disk low
+        expr: |
+          (
+            ClickHouseAsyncMetrics_FilesystemMainPathAvailableBytes{kive_job="[[job_name]]"}
+            / ClickHouseAsyncMetrics_FilesystemMainPathTotalBytes{kive_job="[[job_name]]"}
+          ) * 100 < 15
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] ClickHouse disk below 15% free on {{ $labels.instance }}"
+          description: "main data path has only {{ $value | printf \"%.1f\" }}% free on {{ $labels.instance }}"
+          runbook: clickhouse_capacity
+
+      - alert: [[job_name]] clickhouse disk critical
+        expr: |
+          (
+            ClickHouseAsyncMetrics_FilesystemMainPathAvailableBytes{kive_job="[[job_name]]"}
+            / ClickHouseAsyncMetrics_FilesystemMainPathTotalBytes{kive_job="[[job_name]]"}
+          ) * 100 < 5
+        for: 2m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] ClickHouse disk below 5% free on {{ $labels.instance }}"
+          description: "main data path has only {{ $value | printf \"%.1f\" }}% free on {{ $labels.instance }} — ClickHouse may go readonly"
+          runbook: clickhouse_capacity
+
+      - alert: [[job_name]] clickhouse too many parts
+        expr: ClickHouseAsyncMetrics_MaxPartCountForPartition{kive_job="[[job_name]]"} > 300
+        for: 15m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] ClickHouse partition has too many parts on {{ $labels.instance }}"
+          description: "MaxPartCountForPartition is {{ $value | printf \"%.0f\" }} on {{ $labels.instance }} (threshold 300) — merge backlog or insert storm"
+          runbook: clickhouse_capacity
+
+      - alert: [[job_name]] clickhouse query errors
+        expr: rate(ClickHouseProfileEvents_FailedQuery{kive_job="[[job_name]]"}[5m]) > 0
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] ClickHouse query failures on {{ $labels.instance }}"
+          description: "FailedQuery rate is {{ $value | printf \"%.2f\" }}/s on {{ $labels.instance }}"
+          runbook: clickhouse_capacity
+
+      - alert: [[job_name]] clickhouse memory high
+        expr: |
+          (
+            ClickHouseMetrics_MemoryTracking{kive_job="[[job_name]]"}
+            / ClickHouseAsyncMetrics_CGroupMemoryTotal{kive_job="[[job_name]]"}
+          ) > 0.85
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] ClickHouse memory above 85% of cgroup on {{ $labels.instance }}"
+          description: "MemoryTracking is {{ $value | humanizePercentage }} of cgroup limit on {{ $labels.instance }} — risk of OOM kill before internal limits"
+          runbook: clickhouse_capacity
+
+  - name: [[job_name]]_backup
+    rules:
+      - alert: [[job_name]] backup missing
+        expr: |
+          kive_backup_expected{kive_job="[[job_name]]", kive_component="backup"} == 1
+          and kive_backup_running{kive_job="[[job_name]]", kive_component="backup"} == 0
+          and (
+            (kive_backup_present{kive_job="[[job_name]]", kive_component="backup"} == 0
+              and kive_backup_present{kive_job="[[job_name]]", kive_component="backup"} offset 30m == 1)
+            or
+            (kive_backup_present{kive_job="[[job_name]]", kive_component="backup"} == 0
+              and time() - kive_backup_responsible_since_timestamp_seconds{kive_job="[[job_name]]", kive_component="backup"} > 30 * 3600)
+            or
+            (kive_backup_last_success_timestamp_seconds{kive_job="[[job_name]]", kive_component="backup"} > 0
+              and time() - kive_backup_last_success_timestamp_seconds{kive_job="[[job_name]]", kive_component="backup"} > 30 * 3600)
+          )
+        for: 15m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] backup missing on {{ $labels.instance }}"
+          description: "This allocation is responsible for backups, the backup unit is idle, and the retained backup is gone or older than 30 hours"
+          runbook: clickhouse_backup_missing
+
+      - alert: [[job_name]] backup metrics down
+        expr: up{kive_job="[[job_name]]", kive_component="backup"} == 0
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] backup metrics down on {{ $labels.instance }}"
+          description: "Prometheus cannot scrape backup metrics on {{ $labels.instance }}, so a missing backup on that node would stay quiet"
+          runbook: clickhouse_backup_missing

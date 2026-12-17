@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+
+ARG PROMETHEUS_SOURCE_IMAGE=prom/prometheus:v2.55.1@sha256:b1935d181b6dd8e9c827705e89438815337e1b10ae35605126f05f44e5c6940f
+ARG BASE_IMAGE=base-image-must-be-supplied
+
+FROM ${PROMETHEUS_SOURCE_IMAGE} AS prometheus_source
+
+FROM ${BASE_IMAGE}
+
+ARG PROMETHEUS_UID=1000
+ARG PROMETHEUS_GID=1000
+
+USER 0
+
+RUN microdnf install -y ca-certificates shadow-utils && \
+    microdnf clean all && \
+    groupadd --gid "${PROMETHEUS_GID}" kive && \
+    useradd --system \
+      --uid "${PROMETHEUS_UID}" \
+      --gid "${PROMETHEUS_GID}" \
+      --home-dir /home/kive \
+      --no-create-home \
+      --shell /sbin/nologin \
+      kive && \
+    install -d -o "${PROMETHEUS_UID}" -g "${PROMETHEUS_GID}" -m 0755 /prometheus /etc/prometheus
+
+COPY --from=prometheus_source /bin/prometheus /bin/prometheus
+COPY --from=prometheus_source /bin/promtool /bin/promtool
+COPY entrypoint.sh /usr/local/bin/prometheus-entrypoint
+
+RUN chmod 0755 /bin/prometheus /bin/promtool /usr/local/bin/prometheus-entrypoint
+
+USER ${PROMETHEUS_UID}:${PROMETHEUS_GID}
+WORKDIR /prometheus
+ENTRYPOINT ["/usr/local/bin/prometheus-entrypoint"]
+CMD ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus"]

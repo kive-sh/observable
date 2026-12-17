@@ -1,0 +1,13 @@
+{{- /* Full job reservation is ClickHouse RAM. Same derivation as
+      kube.yml.tpl.bt and clickhouse-profiles.xml.tpl.bt.
+      Server cap stays 80% of $chMem — the "clickhouse memory high" alert
+      fires at 85% of the cgroup. */ -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory" 0) -}}
+{{- $chMem := max 512 $memMB -}}
+{{- $serverCapBytes := mul (div (mul $chMem 80) 100) 1048576 -}}
+<clickhouse>
+    <max_server_memory_usage>{{ $serverCapBytes }}</max_server_memory_usage>
+    <max_server_memory_usage_to_ram_ratio>0.85</max_server_memory_usage_to_ram_ratio>
+    <mark_cache_size>{{ div $serverCapBytes 16 }}</mark_cache_size>
+    <uncompressed_cache_size>0</uncompressed_cache_size>
+</clickhouse>

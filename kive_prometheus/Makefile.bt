@@ -1,0 +1,32 @@
+.PHONY: start stop fix-certs-perms restore
+
+PREFIX := [[bucket_id]]
+JOB := [[job_name]]
+PROM_UID := 1000
+PROM_GID := 1000
+REQUIRE_FILES := \
+	certs/server.crt certs/server.key certs/ca-trust.crt \
+	credstore/admin_password \
+	admin_password.sha256 web.config.yml prometheus.yml
+include quadlet.mk
+
+# Quadlet runs the image as kive uid 1000. Root-owned 0600 files are unreadable
+# inside the container (web.config.yml permission denied on start).
+# Required chown/chmod fail closed — no || true.
+fix-certs-perms: require-files
+
+quadlet-before-install::
+	@for old in prometheus $(PREFIX)-prometheus; do \
+		if [ -f "$(KUBE_DIR)/$$old.kube" ]; then \
+			$(SYSTEMCTL) stop "$$old.service" || true; \
+			rm -f "$(KUBE_DIR)/$$old.kube"; \
+		fi; \
+		rm -f "$(UNIT_DIR)/$$old.service"; \
+	done
+
+start: fix-certs-perms
+
+# Swap the TSDB for RESTORE_RUN. Run make stop first. Not part of the backup
+# timer.
+restore:
+	./restore.sh

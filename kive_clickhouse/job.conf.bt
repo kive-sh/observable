@@ -1,0 +1,159 @@
+version("1.3.9")
+min_kive_version("0.12.1")
+name("kive_clickhouse")
+deployment_priority(1)
+reload_globs("certs/**")
+description("Dedicated ClickHouse for kive_node_agent logs (kive.logs)")
+selectors("[[job_name]]")
+max_concurrent_restarts(1)
+max_concurrent_starts(1)
+resources {
+  memory { min("2048 mb"); max("8192 mb"); };
+  cpu { min("600 mhz"); max("4800 mhz"); };
+  ports {
+    [[job_name]]_port_https { protocol("https"); };
+    [[job_name]]_port_metrics { protocol("http"); };
+    [[job_name]]_port_backup { protocol("http"); };
+  };
+};
+metrics_acl {
+  port("[[job_name]]_port_metrics");
+  port("[[job_name]]_port_backup");
+};
+health_check {
+  timeout_seconds(5);
+  wait { attempts(120); interval_seconds(2); };
+  liveness {
+    unit();
+  };
+  readiness {
+    # Query and insert stay on HTTPS. Readiness hits the plain HTTP metrics listener.
+    http {
+      port("[[job_name]]_port_metrics");
+      path("/metrics");
+      expect_status(200);
+    };
+  };
+};
+certs {
+  server {
+    pkcs8(false);
+    one(false);
+    subject { common_name("[[job_name]]"); };
+  };
+};
+files {
+  data { path("data/clickhouse"); uid(1000); gid(1000); recurse(true); mode("0700"); selinux("container_file_t"); };
+  backups { path("data/clickhouse/backups"); uid(1000); gid(1000); recurse(true); mode("0700"); };
+  tmp { path("data/clickhouse/tmp"); uid(1000); gid(1000); recurse(true); mode("0700"); };
+  certs { uid(1000); gid(1000); recurse(true); mode("0755"); selinux("container_file_t"); };
+  crt { path("certs/server.crt"); uid(1000); gid(1000); mode("0644"); read(1000); };
+  ca { path("certs/ca-trust.crt"); uid(1000); gid(1000); mode("0644"); };
+  key { path("certs/server.key"); uid(1000); gid(1000); mode("0640"); read(1000); };
+  pem { path("certs/server.pem"); uid(1000); gid(1000); mode("0640"); };
+  metrics { path("metrics-acl.sh"); mode("0755"); };
+  backup { path("backup.sh"); mode("0755"); selinux("container_file_t"); };
+  connect { path("connect"); uid(1000); gid(1000); mode("0755"); selinux("container_file_t"); };
+  kube { path("kube.yml"); selinux("container_file_t"); };
+  logger { path("clickhouse-logger.xml"); selinux("container_file_t"); };
+  ch_password { path("clickhouse_password"); uid(0); gid(0); mode("0600"); secret("clickhouse_password"); };
+  users { path("clickhouse-users.xml"); uid(1000); gid(1000); mode("0640"); selinux("container_file_t"); read(1000); };
+  backups_xml { path("clickhouse-backups.xml"); selinux("container_file_t"); };
+  openssl { path("clickhouse-openssl.xml"); selinux("container_file_t"); };
+  ports { path("clickhouse-ports.xml"); selinux("container_file_t"); };
+  listen { path("clickhouse-listen.xml"); selinux("container_file_t"); };
+  protocols { path("clickhouse-protocols.xml"); selinux("container_file_t"); };
+  profiles { path("clickhouse-profiles.xml"); selinux("container_file_t"); };
+  memory { path("clickhouse-memory.xml"); selinux("container_file_t"); };
+  prom { path("clickhouse-prometheus.xml"); selinux("container_file_t"); };
+  security { path("clickhouse-security.xml"); selinux("container_file_t"); };
+  backup_status { path("backup-status.sh"); mode("0755"); };
+  backup_env { path("backup-env.sh"); mode("0644"); };
+  restore { path("restore.sh"); mode("0755"); };
+  backup_s3 { path("backup-s3.py"); mode("0755"); };
+  s3_access { path("backup_s3_access_key"); uid(0); gid(0); mode("0600"); optional(true); secret("backup_s3_access_key"); when { setting("backup_repo_type", "s3"); }; };
+  s3_secret { path("backup_s3_secret_key"); uid(0); gid(0); mode("0600"); optional(true); secret("backup_s3_secret_key"); when { setting("backup_repo_type", "s3"); }; };
+};
+constraints {
+  setting("backup_repo_type", "", "none", "nfs", "s3");
+  required {
+    setting("backup_nfs_path");
+    when { setting("backup_repo_type", "nfs"); };
+  };
+  pattern {
+    setting("backup_nfs_path");
+    re("^/");
+    when { setting("backup_repo_type", "nfs"); };
+  };
+  required {
+    setting("backup_s3_bucket");
+    when { setting("backup_repo_type", "s3"); };
+  };
+  integer {
+    setting("backup_max_count");
+    min(1);
+    default(7);
+    when { setting("backup_repo_type", "nfs", "s3"); };
+  };
+};
+scrape {
+  metrics {
+    port("[[job_name]]_port_metrics");
+    job("kive:job");
+  };
+  backup {
+    port("[[job_name]]_port_backup");
+    job_suffix("backup");
+    timeout("10s");
+    label("kive_component", "backup");
+  };
+};
+kube {
+  description("ClickHouse");
+  start_sec(240);
+  stop_sec(70);
+  oom_score(400);
+  nofile(262144);
+  nproc(65536);
+  auto_update(false);
+};
+backup {
+  description("ClickHouse backup");
+  delay("25m");
+  enabled_setting("backup");
+  status_when {
+    setting("backup_repo_type", "nfs", "s3");
+  };
+};
+secrets {
+  clickhouse_password { generate(24); };
+  clickhouse_agent_password { generate(24); };
+  backup_s3_access_key {
+    from_env("BACKUP_S3_ACCESS_KEY");
+    require();
+    when { setting("backup_repo_type", "s3"); };
+  };
+  backup_s3_secret_key {
+    from_env("BACKUP_S3_SECRET_KEY");
+    require();
+    when { setting("backup_repo_type", "s3"); };
+  };
+};
+hook hook_list_backups {
+  executed_on("cli")
+}
+connect {
+  https {
+    title("ClickHouse HTTPS");
+    role("primary");
+    port("[[job_name]]_port_https");
+    endpoint("each");
+    tls("verify-full");
+    client_cert(true);
+    user("default");
+    password_secret("clickhouse_password");
+    reachable("any");
+    note("Connect with the worker IP as host so the server certificate SAN matches. Inside the container, run connect for clickhouse-client on 127.0.0.1.");
+    snippets("_connect/https.md");
+  };
+};

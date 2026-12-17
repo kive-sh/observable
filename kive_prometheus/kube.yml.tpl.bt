@@ -1,0 +1,139 @@
+{{- /* $M = RAM available to Prometheus (kive/job/<job>/memory MB); OS/coroot
+      already excluded. Memory limit = $M. Heap-dominated TSDB, so GOMEMLIMIT
+      is 90% ($M less mmap/page-cache headroom). Query and remote-read caps
+      scale with $M. TSDB size cap bounds mmap/disk independently of the 15d
+      time window. CPU: requests only (no CFS quota, no GOMAXPROCS).
+      query.max-concurrency is dashboard-sized (16).
+      Host paths use .JobPath (job directory). */ -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory" 0) -}}
+{{- $minMemMB := int (get "kive/job/[[job_name]]" "min_memory_mb" 0) -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu" 0) -}}
+{{- $cpuShares := max 2 (min 262144 $cpuMHz) -}}
+{{- $goMemMB := max 512 (div (mul $memMB 90) 100) -}}
+{{- $queryConcurrency := 16 -}}
+{{- $ruleEvals := 2 -}}
+{{- $queryMaxSamples := max 2000000 (mul $memMB 5000) -}}
+{{- $retentionSizeMB := max 2048 (mul $memMB 4) -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry" 0) -}}
+{{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
+{{- $httpPort := get "kive/bucket" "[[job_name]]_port_http" 0 -}}
+{{- $repo := lower (getOptional "vars/bucket/job/[[job_name]]" "backup_repo_type" 0) -}}
+{{- /* prometheus:2.55.1-golden2 — re-pin with scripts/pin-image.sh after _build push */ -}}
+{{- $image := printf "%s/prometheus@sha256:6c58e71f9a393715986e64b9b02f806ff7017be6c323e5e99a2323dff0481337" $imageRegistry -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: [[bucket_id]]-[[job_name]]-pod
+  labels:
+    kive.bucket: "{{ .BucketID }}"
+    kive.job: "{{ .Job }}"
+    kive.allocation: "{{ .AllocationID }}"
+  annotations:
+    io.podman.annotations.init/[[bucket_id]]-[[job_name]]: "true"
+    io.podman.annotations.pids-limit/[[bucket_id]]-[[job_name]]: "512"
+spec:
+  # Bind on the host. hostPort+CNI is DNAT'd onto podman1, then dropped by
+  # Docker's FORWARD policy on this worker.
+  hostNetwork: true
+  restartPolicy: Always
+  terminationGracePeriodSeconds: 60
+  containers:
+    - name: [[bucket_id]]-[[job_name]]
+      image: {{ $image }}
+      imagePullPolicy: IfNotPresent
+      args:
+        - --config.file=/etc/prometheus/prometheus.yml
+        - --web.config.file=/etc/prometheus/web.config.yml
+        - --storage.tsdb.path=/prometheus
+        - --storage.tsdb.retention.time=15d
+        - --storage.tsdb.retention.size={{ $retentionSizeMB }}MB
+        - --web.enable-remote-write-receiver
+{{- if or (eq $repo "nfs") (eq $repo "s3") }}
+        - --web.enable-admin-api
+{{- end }}
+        - --web.listen-address=0.0.0.0:{{ $httpPort }}
+        - --web.max-connections=128
+        - --query.max-concurrency={{ $queryConcurrency }}
+        - --query.max-samples={{ $queryMaxSamples }}
+        - --query.timeout=1m
+        - --rules.max-concurrent-evals={{ $ruleEvals }}
+        - --storage.remote.read-sample-limit={{ $queryMaxSamples }}
+        - --storage.remote.read-concurrent-limit=2
+        - --enable-feature=memory-snapshot-on-shutdown
+      env:
+        - name: GOMEMLIMIT
+          value: {{ $goMemMB }}MiB
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        limits:
+          memory: {{ $memMB }}Mi
+        requests:
+          memory: {{ $minMemMB }}Mi
+          cpu: {{ $cpuShares }}m
+      ports:
+        - name: https
+          containerPort: {{ $httpPort }}
+          protocol: TCP
+      # Podman translates tcpSocket to `nc`, which this image does not ship.
+      # curl is present; /-/healthy returns 401 without basic auth (TLS is up).
+      livenessProbe:
+        exec:
+          command:
+            - /usr/bin/curl
+            - -sk
+            - -o
+            - /dev/null
+            - --max-time
+            - "2"
+            - https://127.0.0.1:{{ $httpPort }}/-/healthy
+        initialDelaySeconds: 10
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: 6
+      volumeMounts:
+        - name: data
+          mountPath: /prometheus
+        - name: certs
+          mountPath: /etc/prometheus/certs
+          readOnly: true
+        - name: rules
+          mountPath: /etc/prometheus/rules
+        - name: config
+          mountPath: /etc/prometheus/prometheus.yml
+          readOnly: true
+        - name: web-config
+          mountPath: /etc/prometheus/web.config.yml
+          readOnly: true
+        - name: admin-password
+          mountPath: /etc/prometheus/admin_password
+          readOnly: true
+  volumes:
+    - name: data
+      hostPath:
+        path: {{ .JobPath }}/data/prometheus
+        type: DirectoryOrCreate
+    - name: certs
+      hostPath:
+        path: {{ .JobPath }}/certs
+        type: Directory
+    - name: rules
+      hostPath:
+        path: {{ .JobPath }}/rules
+        type: DirectoryOrCreate
+    - name: config
+      hostPath:
+        path: {{ .JobPath }}/prometheus.yml
+        type: File
+    - name: web-config
+      hostPath:
+        path: {{ .JobPath }}/web.config.yml
+        type: File
+    - name: admin-password
+      hostPath:
+        path: {{ .SecretDir }}/admin_password
+        type: File

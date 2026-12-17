@@ -1,0 +1,106 @@
+name: Docker
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "kive_prometheus/_build/**"
+      - "kive_clickhouse/_build/**"
+      - ".github/workflows/docker.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - "kive_prometheus/_build/**"
+      - "kive_clickhouse/_build/**"
+      - ".github/workflows/docker.yml"
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_REGISTRY: ghcr.io/${{ github.repository_owner }}
+  BASE_IMAGE: registry.access.redhat.com/ubi9/ubi-minimal:latest
+  PLATFORMS: linux/amd64,linux/arm64
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: prometheus
+            context: kive_prometheus/_build
+          - name: clickhouse
+            context: kive_clickhouse/_build
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Print bake plan
+        run: |
+          make -C "${{ matrix.context }}" print \
+            IMAGE_REGISTRY="${{ env.IMAGE_REGISTRY }}" \
+            BASE_IMAGE="${{ env.BASE_IMAGE }}" \
+            PLATFORMS="${{ env.PLATFORMS }}"
+
+      - name: Build (PR validation)
+        if: github.event_name == 'pull_request'
+        run: |
+          make -C "${{ matrix.context }}" ci \
+            IMAGE_REGISTRY="${{ env.IMAGE_REGISTRY }}" \
+            BASE_IMAGE="${{ env.BASE_IMAGE }}" \
+            PLATFORMS="${{ env.PLATFORMS }}"
+
+      - name: Build and push
+        if: github.event_name != 'pull_request'
+        run: |
+          make -C "${{ matrix.context }}" push \
+            IMAGE_REGISTRY="${{ env.IMAGE_REGISTRY }}" \
+            BASE_IMAGE="${{ env.BASE_IMAGE }}" \
+            PLATFORMS="${{ env.PLATFORMS }}"
+
+      - name: Published image digest
+        if: github.event_name != 'pull_request'
+        run: |
+          case "${{ matrix.name }}" in
+            clickhouse)
+              image=clickhouse
+              tag=26.8-golden2
+              job_dir=kive_clickhouse
+              ;;
+            prometheus)
+              image=prometheus
+              tag=2.55.1-golden2
+              job_dir=kive_prometheus
+              ;;
+            *)
+              exit 0
+              ;;
+          esac
+          ref="${{ env.IMAGE_REGISTRY }}/${image}:${tag}"
+          digest=$(docker buildx imagetools inspect "$ref" --format '{{.Manifest.Digest}}')
+          {
+            echo "### \`${ref}\`"
+            echo "\`${digest}\`"
+            echo ""
+            echo "Re-pin: \`scripts/pin-image.sh ${job_dir} ${image} ${tag} ${{ env.IMAGE_REGISTRY }} ${digest}\`"
+          } >> "$GITHUB_STEP_SUMMARY"

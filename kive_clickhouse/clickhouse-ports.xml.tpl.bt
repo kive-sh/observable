@@ -1,0 +1,12 @@
+<clickhouse>
+    <http_port remove="1"/>
+    <tcp_port remove="1"/>
+    <tcp_port_secure remove="1"/>
+    <mysql_port remove="1"/>
+    <postgresql_port remove="1"/>
+    <interserver_http_port remove="1"/>
+    <interserver_https_port remove="1"/>
+    <https_port>{{ get "kive/bucket" "[[job_name]]_port_https" 0 }}</https_port>
+    <grpc_port remove="1"/>
+    <keeper_server remove="1"/>
+</clickhouse>

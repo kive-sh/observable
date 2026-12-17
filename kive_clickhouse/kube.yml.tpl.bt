@@ -1,0 +1,191 @@
+{{- /* $M = RAM available to this job (kive/job/<job>/memory MB); OS already
+      excluded. The whole reservation is ClickHouse — no collector split.
+      CPU: requests only (no CFS quota). Internal caps in
+      clickhouse-memory.xml and clickhouse-profiles.xml use the same $M
+      derivation so cgroup limits and server caps cannot drift apart.
+      Host paths use .JobPath (job directory). */ -}}
+{{- $memMB := int (get "kive/job/[[job_name]]" "memory" 0) -}}
+{{- $cpuMHz := int (get "kive/job/[[job_name]]" "cpu" 0) -}}
+{{- $chMem := max 512 $memMB -}}
+{{- $chShares := max 2 (min 262144 $cpuMHz) -}}
+{{- $chHttps := get "kive/bucket" "[[job_name]]_port_https" 0 -}}
+{{- $chMetrics := get "kive/bucket" "[[job_name]]_port_metrics" 0 -}}
+{{- $resMem := max 512 (div $chMem 2) -}}
+{{- $imageRegistry := trim (getOptional "vars/bucket" "image_registry" 0) -}}
+{{- if eq $imageRegistry "" -}}{{- $imageRegistry = "ghcr.io/kive-sh" -}}{{- end -}}
+{{- /* clickhouse:26.8-golden2 — re-pin with scripts/pin-image.sh after _build push */ -}}
+{{- $image := printf "%s/clickhouse@sha256:28e37109b0acdc72366086ffa1998e0469c70a55dc469697bc80eeddc224a808" $imageRegistry -}}
+apiVersion: v1
+kind: Pod
+metadata:
+  name: [[bucket_id]]-[[job_name]]-pod
+  labels:
+    kive.bucket: "{{ .BucketID }}"
+    kive.job: "{{ .Job }}"
+    kive.allocation: "{{ .AllocationID }}"
+  annotations:
+    io.podman.annotations.init/[[bucket_id]]-[[job_name]]: "true"
+    io.podman.annotations.pids-limit/[[bucket_id]]-[[job_name]]: "4096"
+spec:
+  # Bind on the host. hostPort+CNI is DNAT'd onto podman1, then dropped by
+  # Docker's FORWARD policy on this worker.
+  hostNetwork: true
+  hostname: kive-clickhouse
+  hostAliases:
+    - ip: "127.0.0.1"
+      hostnames:
+        - kive-clickhouse
+    - ip: "{{ .WorkerIP }}"
+      hostnames:
+        - kive-clickhouse
+  restartPolicy: Always
+  terminationGracePeriodSeconds: 60
+  containers:
+    - name: [[bucket_id]]-[[job_name]]
+      image: {{ $image }}
+      imagePullPolicy: IfNotPresent
+      env:
+        - name: CLICKHOUSE_SKIP_USER_SETUP
+          value: "1"
+        - name: CLICKHOUSE_WATCHDOG_ENABLE
+          value: "0"
+        # Official image entrypoint chowns /var/lib/clickhouse as root. This
+        # pod drops CAP_CHOWN, so run as kive (1000) and skip that chown.
+        # Host make start runs fix-data-perms on ./data/clickhouse.
+        - name: CLICKHOUSE_DO_NOT_CHOWN
+          value: "1"
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: ["ALL"]
+      resources:
+        limits:
+          memory: {{ $chMem }}Mi
+        requests:
+          memory: {{ $resMem }}Mi
+          cpu: {{ $chShares }}m
+      ports:
+        - name: https
+          containerPort: {{ $chHttps }}
+          protocol: TCP
+        - name: metrics
+          containerPort: {{ $chMetrics }}
+          protocol: TCP
+      # /ping on the query listener: cheap and not logged per request. Reading
+      # /metrics through `head -c 1` reset the socket and logged Code 210.
+      livenessProbe:
+        exec:
+          command:
+            - wget
+            - -q
+            - -O
+            - /dev/null
+            - --ca-certificate=/etc/clickhouse-server/certs/ca-trust.crt
+            - --certificate=/etc/clickhouse-server/certs/server.crt
+            - --private-key=/etc/clickhouse-server/certs/server.key
+            - https://127.0.0.1:{{ $chHttps }}/ping
+        initialDelaySeconds: 20
+        periodSeconds: 10
+        timeoutSeconds: 3
+        failureThreshold: 30
+      volumeMounts:
+        - name: data
+          mountPath: /var/lib/clickhouse
+        - name: certs
+          mountPath: /etc/clickhouse-server/certs
+          readOnly: true
+        - name: ports
+          mountPath: /etc/clickhouse-server/config.d/ports.xml
+          readOnly: true
+        - name: listen
+          mountPath: /etc/clickhouse-server/config.d/listen.xml
+          readOnly: true
+        - name: protocols
+          mountPath: /etc/clickhouse-server/config.d/protocols.xml
+          readOnly: true
+        - name: security
+          mountPath: /etc/clickhouse-server/config.d/security.xml
+          readOnly: true
+        - name: logger
+          mountPath: /etc/clickhouse-server/config.d/logger.xml
+          readOnly: true
+        - name: memory
+          mountPath: /etc/clickhouse-server/config.d/memory.xml
+          readOnly: true
+        - name: profiles
+          mountPath: /etc/clickhouse-server/users.d/profiles.xml
+          readOnly: true
+        - name: users
+          mountPath: /etc/clickhouse-server/users.d/users.xml
+          readOnly: true
+        - name: openssl
+          mountPath: /etc/clickhouse-server/config.d/openssl.xml
+          readOnly: true
+        - name: prometheus
+          mountPath: /etc/clickhouse-server/config.d/prometheus.xml
+          readOnly: true
+        - name: backups
+          mountPath: /etc/clickhouse-server/config.d/backups.xml
+          readOnly: true
+        - name: connect
+          mountPath: /usr/local/bin/connect
+          readOnly: true
+  volumes:
+    - name: data
+      hostPath:
+        path: {{ .JobPath }}/data/clickhouse
+        type: DirectoryOrCreate
+    - name: certs
+      hostPath:
+        path: {{ .JobPath }}/certs
+        type: Directory
+    - name: ports
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-ports.xml
+        type: File
+    - name: listen
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-listen.xml
+        type: File
+    - name: protocols
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-protocols.xml
+        type: File
+    - name: security
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-security.xml
+        type: File
+    - name: logger
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-logger.xml
+        type: File
+    - name: memory
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-memory.xml
+        type: File
+    - name: profiles
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-profiles.xml
+        type: File
+    - name: users
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-users.xml
+        type: File
+    - name: openssl
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-openssl.xml
+        type: File
+    - name: prometheus
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-prometheus.xml
+        type: File
+    - name: backups
+      hostPath:
+        path: {{ .JobPath }}/clickhouse-backups.xml
+        type: File
+    - name: connect
+      hostPath:
+        path: {{ .JobPath }}/connect
+        type: File

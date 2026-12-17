@@ -1,0 +1,39 @@
+# syntax=docker/dockerfile:1
+# ClickHouse 26.8 LTS RPMs on UBI 9 minimal. The process user is kive uid 1000,
+# not the RPM clickhouse account.
+
+ARG BASE_IMAGE=base-image-must-be-supplied
+ARG CLICKHOUSE_SOURCE_IMAGE=clickhouse:26.8@sha256:47ef918e86854015f4e75848fe37f893808dd379055b0fcab1adcde583e693d4
+
+FROM ${BASE_IMAGE}
+
+ARG BASE_IMAGE
+ARG CLICKHOUSE_SOURCE_IMAGE
+
+USER 0
+
+RUN microdnf install -y shadow-utils ca-certificates wget && \
+    printf '%s\n' \
+      '[clickhouse-lts]' \
+      'name=ClickHouse LTS' \
+      'baseurl=https://packages.clickhouse.com/rpm/lts' \
+      'enabled=1' \
+      'gpgcheck=0' \
+      > /etc/yum.repos.d/clickhouse.repo && \
+    microdnf install -y clickhouse-server-26.8.36.3 clickhouse-client-26.8.36.3 && \
+    rpm -q clickhouse-server | grep -q '^clickhouse-server-26\.8\.36\.3' && \
+    microdnf clean all && \
+    groupadd --gid 1000 kive && \
+    useradd --system \
+      --uid 1000 \
+      --gid 1000 \
+      --home-dir /home/kive \
+      --no-create-home \
+      --shell /sbin/nologin \
+      kive && \
+    mkdir -p /var/lib/clickhouse/backups /var/log/clickhouse-server && \
+    chown -R kive:kive /var/lib/clickhouse /var/log/clickhouse-server /etc/clickhouse-server /etc/clickhouse-client
+
+USER 1000:1000
+ENTRYPOINT ["clickhouse-server"]
+CMD ["--config-file=/etc/clickhouse-server/config.xml"]

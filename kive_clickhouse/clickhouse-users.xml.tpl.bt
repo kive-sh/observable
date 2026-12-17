@@ -1,0 +1,46 @@
+{{- $db := trim (getOptional "vars/bucket/job/[[job_name]]" "clickhouse_database" 0) -}}
+{{- if eq $db "" -}}{{- $db = "kive" -}}{{- end -}}
+<clickhouse>
+    <users>
+        <!-- kive server observe.conf auto-DSN logs in as default from the
+             control host. That host is kive/bucket probe_source_ips (written
+             on each build). metrics_acl_extra_ips are operator extras.
+             A source IP outside this list is rejected as REQUIRED_PASSWORD. -->
+        <default>
+            <password>{{ getSecret "clickhouse_password" 0 }}</password>
+            <networks>
+                <ip>::1</ip>
+                <ip>127.0.0.0/8</ip>
+{{- range $ip := split (getOptional "kive/bucket" "probe_source_ips" 0) "," }}
+{{- if trim $ip }}
+                <ip>{{ trim $ip }}</ip>
+{{- end }}
+{{- end }}
+{{- range $ip := split (getOptional "vars/bucket" "metrics_acl_extra_ips" 0) "," }}
+{{- if trim $ip }}
+                <ip>{{ trim $ip }}</ip>
+{{- end }}
+{{- end }}
+            </networks>
+        </default>
+        <kive_agent>
+            <password>{{ getSecret "clickhouse_agent_password" 0 }}</password>
+            <networks>
+                <ip>::1</ip>
+                <ip>127.0.0.0/8</ip>
+{{- range $ip := split (get "kive/worker" "worker_workers" 0) "," }}
+{{- if trim $ip }}
+                <ip>{{ trim $ip }}</ip>
+{{- end }}
+{{- end }}
+            </networks>
+            <profile>default</profile>
+            <quota>default</quota>
+            <grants>
+                <query>GRANT CREATE DATABASE ON *.*</query>
+                <query>GRANT CREATE TABLE, INSERT, SELECT, ALTER ON {{ $db }}.*</query>
+                <query>GRANT SELECT ON system.columns</query>
+            </grants>
+        </kive_agent>
+    </users>
+</clickhouse>

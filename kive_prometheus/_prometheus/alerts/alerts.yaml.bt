@@ -1,0 +1,133 @@
+groups:
+  # ── Availability ─────────────────────────────────────────────────────────────
+  - name: [[job_name]]_availability
+    rules:
+      - alert: [[job_name]] target down
+        expr: |
+          up{kive_job="[[job_name]]"} == 0
+          unless
+          up{kive_job="[[job_name]]", kive_component="backup"}
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] self-scrape down on {{ $labels.instance }}"
+          description: "prometheus cannot scrape its own UI/metrics endpoint on {{ $labels.instance }} for more than 5 minutes"
+          runbook: prometheus_target_down
+
+      - alert: [[job_name]] config reload failed
+        expr: prometheus_config_last_reload_successful{kive_job="[[job_name]]"} == 0
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] config reload failed on {{ $labels.instance }}"
+          description: "the last Prometheus config reload was unsuccessful on {{ $labels.instance }}"
+          runbook: prometheus_reload_failed
+
+  # ── Storage / rules ──────────────────────────────────────────────────────────
+  - name: [[job_name]]_storage
+    rules:
+      - alert: [[job_name]] tsdb reload failures
+        expr: increase(prometheus_tsdb_reloads_failures_total{kive_job="[[job_name]]"}[15m]) > 0
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] TSDB reload failures on {{ $labels.instance }}"
+          description: "{{ $value | printf \"%.0f\" }} TSDB reload failures in 15m on {{ $labels.instance }}"
+          runbook: prometheus_tsdb_pressure
+
+      - alert: [[job_name]] rule evaluation failures
+        expr: increase(prometheus_rule_evaluation_failures_total{kive_job="[[job_name]]"}[15m]) > 0
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] rule evaluation failures on {{ $labels.instance }}"
+          description: "{{ $value | printf \"%.0f\" }} rule evaluation failures in 15m on {{ $labels.instance }}"
+          runbook: prometheus_reload_failed
+
+      - alert: [[job_name]] scrape duration high
+        expr: scrape_duration_seconds{kive_job="[[job_name]]"} > 10
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] scrape duration high on {{ $labels.instance }}"
+          description: "scrape duration is {{ $value | printf \"%.1f\" }}s on {{ $labels.instance }}"
+          runbook: prometheus_tsdb_pressure
+
+      - alert: [[job_name]] head series high
+        expr: prometheus_tsdb_head_series{kive_job="[[job_name]]"} > 500000
+        for: 15m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] TSDB head series high on {{ $labels.instance }}"
+          description: "{{ $value | printf \"%.0f\" }} active series in the TSDB head on {{ $labels.instance }}"
+          runbook: prometheus_tsdb_pressure
+
+      - alert: [[job_name]] tsdb wal corruptions
+        expr: increase(prometheus_tsdb_wal_corruptions_total{kive_job="[[job_name]]"}[15m]) > 0
+        for: 0m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] TSDB WAL corruptions on {{ $labels.instance }}"
+          description: "{{ $value | printf \"%.0f\" }} WAL corruption(s) detected in 15m on {{ $labels.instance }}"
+          runbook: prometheus_tsdb_corruption
+
+      - alert: [[job_name]] tsdb compaction failures
+        expr: increase(prometheus_tsdb_compactions_failed_total{kive_job="[[job_name]]"}[15m]) > 0
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] TSDB compaction failures on {{ $labels.instance }}"
+          description: "{{ $value | printf \"%.0f\" }} compaction failure(s) in 15m on {{ $labels.instance }}"
+          runbook: prometheus_tsdb_corruption
+
+  - name: [[job_name]]_backup
+    rules:
+      - alert: [[job_name]] backup missing
+        expr: |
+          kive_backup_expected{kive_job="[[job_name]]", kive_component="backup"} == 1
+          and kive_backup_running{kive_job="[[job_name]]", kive_component="backup"} == 0
+          and (
+            (kive_backup_present{kive_job="[[job_name]]", kive_component="backup"} == 0
+              and kive_backup_present{kive_job="[[job_name]]", kive_component="backup"} offset 30m == 1)
+            or
+            (kive_backup_present{kive_job="[[job_name]]", kive_component="backup"} == 0
+              and time() - kive_backup_responsible_since_timestamp_seconds{kive_job="[[job_name]]", kive_component="backup"} > 30 * 3600)
+            or
+            (kive_backup_last_success_timestamp_seconds{kive_job="[[job_name]]", kive_component="backup"} > 0
+              and time() - kive_backup_last_success_timestamp_seconds{kive_job="[[job_name]]", kive_component="backup"} > 30 * 3600)
+          )
+        for: 15m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] backup missing on {{ $labels.instance }}"
+          description: "This allocation is responsible for backups, the backup unit is idle, and the retained backup is gone or older than 30 hours"
+          runbook: prometheus_backup_missing
+
+      - alert: [[job_name]] backup metrics down
+        expr: up{kive_job="[[job_name]]", kive_component="backup"} == 0
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] backup metrics down on {{ $labels.instance }}"
+          description: "Prometheus cannot scrape backup metrics on {{ $labels.instance }}, so a missing backup on that node would stay quiet"
+          runbook: prometheus_backup_missing

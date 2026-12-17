@@ -1,0 +1,299 @@
+groups:
+  # ── Availability ─────────────────────────────────────────────────────────────
+  - name: job_availability
+    rules:
+      - alert: [[job_name]] job down
+        expr: up{kive_job="[[job_name]]"} == 0
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] job {{ $labels.instance }} down"
+          description: "scrape target {{ $labels.instance }} has been unreachable for more than 5 minutes"
+          runbook: job_down
+
+      - alert: [[job_name]] clickhouse unreachable
+        expr: kive_node_agent_clickhouse_up{kive_job="[[job_name]]"} == 0
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] ClickHouse unreachable on {{ $labels.instance }}"
+          description: "agent cannot reach ClickHouse for inserts on {{ $labels.instance }} — logs are spooling to WAL or blocking"
+          runbook: clickhouse_unreachable
+
+      - alert: [[job_name]] docker unreachable
+        expr: kive_node_agent_docker_up{kive_job="[[job_name]]"} == 0
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] Docker unreachable on {{ $labels.instance }}"
+          description: "agent cannot ping the Docker daemon on {{ $labels.instance }}"
+          runbook: job_down
+
+  # ── Pipeline ───────────────────────────────────────────────────────────────────
+  - name: [[job_name]]_pipeline
+    rules:
+      - alert: [[job_name]] wal full
+        expr: kive_node_agent_wal_full{kive_job="[[job_name]]"} == 1
+        for: 2m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] WAL full on {{ $labels.instance }}"
+          description: "on-disk WAL is at capacity on {{ $labels.instance }} — further ClickHouse outages will block on Docker log files"
+          runbook: wal_full
+
+      - alert: [[job_name]] write errors
+        expr: rate(kive_node_agent_write_errors_total{kive_job="[[job_name]]"}[5m]) > 0
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] log write errors on {{ $labels.instance }}"
+          description: "ClickHouse insert failures at {{ $value | printf \"%.2f\" }}/s on {{ $labels.instance }}"
+          runbook: clickhouse_unreachable
+
+      - alert: [[job_name]] write queue blocked
+        expr: kive_node_agent_write_queue_blocked{kive_job="[[job_name]]"} == 1
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] write queue blocked on {{ $labels.instance }}"
+          description: "log reader is blocked waiting for ClickHouse on {{ $labels.instance }}"
+          runbook: clickhouse_unreachable
+
+      - alert: [[job_name]] own logs dropped
+        expr: rate(kive_node_agent_own_log_records_dropped_total{kive_job="[[job_name]]"}[5m]) > 0
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] agent log rate limit on {{ $labels.instance }}"
+          description: "the agent's own stderr is noisier than its budget on {{ $labels.instance }}"
+          runbook: job_down
+
+      - alert: [[job_name]] error log spike
+        expr: |
+          sum by (source_bucket, source_job, instance) (
+            rate(kive_log_errors_total{kive_job="[[job_name]]"}[5m])
+          ) > 0.1
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.source_job }}] error log spike in bucket {{ $labels.source_bucket }}"
+          description: "job {{ $labels.source_job }} is logging errors at {{ $value | printf \"%.2f\" }}/s on {{ $labels.instance }}"
+          runbook: error_log_spike
+
+  # ── CPU ──────────────────────────────────────────────────────────────────────
+  - name: node_agent_cpu
+    rules:
+      - alert: [[job_name]] high cpu usage
+        expr: |
+          (
+            1 - sum by(instance) (rate(node_resources_cpu_usage_seconds_total{mode="idle"}[5m]))
+              / sum by(instance) (rate(node_resources_cpu_usage_seconds_total[5m]))
+          ) * 100 > 85
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] high CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is {{ $value | printf \"%.1f\" }}% (instance {{ $labels.instance }})"
+          runbook: high_cpu_usage
+
+      - alert: [[job_name]] critical cpu usage
+        expr: |
+          (
+            1 - sum by(instance) (rate(node_resources_cpu_usage_seconds_total{mode="idle"}[5m]))
+              / sum by(instance) (rate(node_resources_cpu_usage_seconds_total[5m]))
+          ) * 100 > 95
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] critical CPU usage on {{ $labels.instance }}"
+          description: "CPU usage is {{ $value | printf \"%.1f\" }}% (instance {{ $labels.instance }})"
+          runbook: high_cpu_usage
+
+      - alert: [[job_name]] high io wait
+        expr: |
+          rate(container_resources_io_pressure_waiting_seconds_total{kind="full"}[5m]) > 0.3
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] high I/O pressure on {{ $labels.instance }}"
+          description: "PSI full I/O stall rate is {{ $value | printf \"%.2f\" }}s/s on container {{ $labels.container_id }} (instance {{ $labels.instance }})"
+          runbook: high_system_load
+
+      - alert: [[job_name]] cpu throttled
+        expr: |
+          rate(container_resources_cpu_throttled_seconds_total[5m])
+          / rate(container_resources_cpu_usage_seconds_total[5m]) > 0.25
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] container CPU throttled on {{ $labels.instance }}"
+          description: "container {{ $labels.container_id }} is throttled {{ $value | printf \"%.0f\" }}% of its CPU time (instance {{ $labels.instance }})"
+          runbook: high_cpu_usage
+
+  # ── Memory ───────────────────────────────────────────────────────────────────
+  - name: node_agent_memory
+    rules:
+      - alert: [[job_name]] high memory usage
+        expr: |
+          (1 - node_resources_memory_available_bytes / node_resources_memory_total_bytes) * 100 > 85
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] high memory usage on {{ $labels.instance }}"
+          description: "memory usage is {{ $value | printf \"%.1f\" }}% (instance {{ $labels.instance }})"
+          runbook: high_memory_usage
+
+      - alert: [[job_name]] critical memory usage
+        expr: |
+          (1 - node_resources_memory_available_bytes / node_resources_memory_total_bytes) * 100 > 95
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] critical memory usage on {{ $labels.instance }}"
+          description: "memory usage is {{ $value | printf \"%.1f\" }}% (instance {{ $labels.instance }})"
+          runbook: high_memory_usage
+
+      - alert: [[job_name]] oom kill
+        expr: rate(container_oom_kills_total[5m]) > 0
+        for: 0m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] OOM kill on {{ $labels.instance }}"
+          description: "container {{ $labels.container_id }} was terminated by the OOM killer (instance {{ $labels.instance }})"
+          runbook: high_memory_usage
+
+  # ── Disk ─────────────────────────────────────────────────────────────────────
+  - name: node_agent_disk
+    rules:
+      - alert: [[job_name]] disk io saturation
+        expr: rate(node_resources_disk_io_time_seconds_total[5m]) > 0.8
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] disk I/O saturated on {{ $labels.instance }}"
+          description: "disk {{ $labels.device }} is busy {{ $value | printf \"%.0f\" }}% of the time (instance {{ $labels.instance }})"
+          runbook: disk_usage_high
+
+      - alert: [[job_name]] disk usage high
+        expr: |
+          max by(instance, device, mount_point) (
+            container_resources_disk_used_bytes
+            / container_resources_disk_size_bytes * 100
+          ) > 85
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] disk usage above 85% on {{ $labels.instance }}"
+          description: "disk usage is {{ $value | printf \"%.1f\" }}% on {{ $labels.device }} ({{ $labels.mount_point }}) (instance {{ $labels.instance }})"
+          runbook: disk_usage_high
+
+      - alert: [[job_name]] disk usage critical
+        expr: |
+          max by(instance, device, mount_point) (
+            container_resources_disk_used_bytes
+            / container_resources_disk_size_bytes * 100
+          ) > 95
+        for: 2m
+        labels:
+          kive_job: [[job_name]]
+          severity: critical
+        annotations:
+          summary: "[{{ $labels.kive_job }}] disk usage above 95% on {{ $labels.instance }}"
+          description: "disk usage is {{ $value | printf \"%.1f\" }}% on {{ $labels.device }} ({{ $labels.mount_point }}) (instance {{ $labels.instance }})"
+          runbook: disk_usage_high
+
+      - alert: [[job_name]] disk will fill in 24h
+        expr: |
+          predict_linear(
+            max by(instance, device, mount_point) (
+              container_resources_disk_size_bytes - container_resources_disk_used_bytes
+            )[6h:5m], 24 * 3600
+          ) < 0
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] disk predicted to fill within 24 h on {{ $labels.instance }}"
+          description: "linear prediction on {{ $labels.device }} ({{ $labels.mount_point }}) (instance {{ $labels.instance }}) shows disk full in less than 24 hours"
+          runbook: disk_usage_high
+
+      - alert: [[job_name]] high disk read latency
+        expr: |
+          (
+            rate(node_resources_disk_read_time_seconds_total[5m])
+            / rate(node_resources_disk_reads_total[5m])
+          ) * 1000 > 100
+          and rate(node_resources_disk_reads_total[5m]) > 0
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] high disk read latency on {{ $labels.instance }}"
+          description: "disk {{ $labels.device }} average read latency is {{ $value | printf \"%.0f\" }}ms (instance {{ $labels.instance }})"
+          runbook: disk_usage_high
+
+      - alert: [[job_name]] high disk write latency
+        expr: |
+          (
+            rate(node_resources_disk_write_time_seconds_total[5m])
+            / rate(node_resources_disk_writes_total[5m])
+          ) * 1000 > 100
+          and rate(node_resources_disk_writes_total[5m]) > 0
+        for: 10m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] high disk write latency on {{ $labels.instance }}"
+          description: "disk {{ $labels.device }} average write latency is {{ $value | printf \"%.0f\" }}ms (instance {{ $labels.instance }})"
+          runbook: disk_usage_high
+
+  # ── Containers ───────────────────────────────────────────────────────────────
+  - name: node_agent_containers
+    rules:
+      - alert: [[job_name]] container restarting
+        expr: rate(container_restarts_total[15m]) * 900 > 1
+        for: 5m
+        labels:
+          kive_job: [[job_name]]
+          severity: warning
+        annotations:
+          summary: "[{{ $labels.kive_job }}] container restarting on {{ $labels.instance }}"
+          description: "container {{ $labels.container_id }} has restarted {{ $value | printf \"%.0f\" }} time(s) in the last 15 minutes (instance {{ $labels.instance }})"
+          runbook: container_restarting
